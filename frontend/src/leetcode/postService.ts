@@ -1,9 +1,7 @@
 // Solution posts service, backed by Matias's 1-21 (create / edit / delete your
 // own post, required language and Time + Space Big-O, unlocked users only)
 // behind the 1-18 gate.
-import { getCurrentUser } from "../auth/authService";
 import { ApiError, apiFetch } from "./apiClient";
-import { getStats } from "./postSocialService";
 
 // The allowed values. 1-21 stores language and Big-O as enums, so these
 // lists must match the API's exactly.
@@ -49,8 +47,7 @@ export type Post = {
   comment: string;
   createdAt: string; // ISO timestamp
   updatedAt: string | null; // null until the first edit
-  // Upvotes and comments (2-19). Not in 1-21's responses yet; filled in from
-  // the postSocialService stub until 2-17 adds them.
+  // Persisted upvote/comment totals returned by the API.
   votes: number;
   voted: boolean; // whether you upvoted it
   commentCount: number;
@@ -103,32 +100,12 @@ function toPostError(err: unknown) {
   }
 }
 
-type ApiPost = Omit<Post, "updatedAt" | "votes" | "voted" | "commentCount"> & {
-  updatedAt: string;
-};
-
-// The server sets updatedAt on creation too; the page expects null until the
-// first edit, so it can show "(edited)".
+type ApiPost = Omit<Post, "updatedAt"> & { updatedAt: string };
 function fromApi(post: ApiPost): Post {
   return {
     ...post,
     updatedAt: post.updatedAt === post.createdAt ? null : post.updatedAt,
-    votes: 0,
-    voted: false,
-    commentCount: 0,
   };
-}
-
-// Adds votes and comment counts from the stub. When 2-17 sends them with
-// the posts, this goes away.
-async function withStats(posts: Post[]): Promise<Post[]> {
-  const me = getCurrentUser();
-  if (!me) return posts;
-  const stats = await getStats(
-    posts.map((p) => p.id),
-    me,
-  );
-  return posts.map((p) => ({ ...p, ...stats.get(p.id) }));
 }
 
 const postsPath = (slug: string) =>
@@ -153,18 +130,19 @@ function toBody(draft: PostDraft) {
   };
 }
 
-// Newest first. The API sends at most 50 at a time.
-export function listPosts(slug: string): Promise<Post[]> {
+// The server applies sorting before pagination.
+export function listPosts(
+  slug: string,
+  sort: PostSort = "votes",
+): Promise<Post[]> {
   return request(async () =>
-    withStats((await apiFetch<ApiPost[]>(postsPath(slug))).map(fromApi)),
+    (await apiFetch<ApiPost[]>(`${postsPath(slug)}?sort=${sort}`)).map(fromApi),
   );
 }
-
 export function getPost(slug: string, id: string): Promise<Post> {
-  return request(async () => {
-    const post = fromApi(await apiFetch<ApiPost>(`${postsPath(slug)}/${id}`));
-    return (await withStats([post]))[0];
-  });
+  return request(async () =>
+    fromApi(await apiFetch<ApiPost>(`${postsPath(slug)}/${id}`)),
+  );
 }
 
 // ---- Sorting (2-18) --------------------------------------------------------

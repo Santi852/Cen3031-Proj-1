@@ -61,5 +61,5 @@ export async function apiFetch<T>(
     );
   }
 
-  return data;
+  return response.status === 204 ? (undefined as T) : data;
 }
