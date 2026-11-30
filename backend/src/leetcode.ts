@@ -10,7 +10,7 @@ export type Solve = {
 };
 export interface LeetCodeConnector {
   profile(username: string): Promise<Profile>;
-  recent(username: string): Promise<Solve[]>;
+  recent(username: string, now?: Date): Promise<Solve[]>;
 }
 export class ApiError extends Error {
   constructor(

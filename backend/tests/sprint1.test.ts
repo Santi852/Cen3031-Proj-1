@@ -128,10 +128,27 @@ it("requires authentication on every protected surface", async () => {
     "/leetcode/sync",
     "/dashboard",
     "/leaderboard",
+    "/settings/timezone",
     "/problems/two-sum/discussion",
     "/problems/two-sum/posts",
   ])
     expect((await call(path, "GET", undefined, "bad")).status).toBe(401);
+});
+it("stores a valid timezone only for the signed-in user", async () => {
+  const path = "/settings/timezone";
+  expect(await (await call(path)).json()).toEqual({ timeZone: null });
+  expect((await call(path, "PUT", { timeZone: "Invalid/Zone" })).status).toBe(
+    400,
+  );
+  expect((await call(path, "PUT", { timeZone: "+05:00" })).status).toBe(400);
+  const timeZone = "Pacific/Honolulu";
+  expect(await (await call(path, "PUT", { timeZone })).json()).toEqual({
+    timeZone,
+  });
+  expect(await (await call(path)).json()).toEqual({ timeZone });
+  expect(await (await call(path, "GET", undefined, other)).json()).toEqual({
+    timeZone: null,
+  });
 });
 it("links verified profiles, rejects duplicates and prevents switching identities", async () => {
   await link();

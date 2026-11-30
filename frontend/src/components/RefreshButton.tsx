@@ -1,5 +1,6 @@
 import ErrorMessage from "./ErrorMessage";
 import type { SyncState } from "../leetcode/useSync";
+import { useTimeZone } from "../settings/useTimeZone";
 
 // Both components below take the result of useSync(), so the icon and the
 // status line can sit in different parts of the card.
@@ -65,6 +66,7 @@ export function RefreshButton({ sync }: { sync: SyncState }) {
 // "Last synced 4 hours ago", plus the cooldown countdown (1-09 requires it to
 // be visible, and the icon can't show it) and any sync error.
 export function SyncStatus({ sync }: { sync: SyncState }) {
+  const { timeZone } = useTimeZone();
   return (
     <div className="sync-panel">
       {/* Not aria-live: a countdown announced every second would be noise. */}
@@ -74,7 +76,9 @@ export function SyncStatus({ sync }: { sync: SyncState }) {
             Last synced{" "}
             <time
               dateTime={sync.lastSyncedAt}
-              title={new Date(sync.lastSyncedAt).toLocaleString()}
+              title={new Date(sync.lastSyncedAt).toLocaleString(undefined, {
+                timeZone,
+              })}
             >
               {formatAgo(sync.lastSyncedAt, sync.now)}
             </time>

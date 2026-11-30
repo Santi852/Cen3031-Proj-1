@@ -3,6 +3,7 @@ import ErrorMessage from "../components/ErrorMessage";
 import { FlameIcon } from "../components/icons";
 import InfoTip from "../components/InfoTip";
 import Loading from "../components/Loading";
+import { useTimeZone } from "../settings/useTimeZone";
 import FriendStreaks from "./FriendStreaks";
 import type { ActivityDay, DateKey } from "./activity";
 import { getActivity, type ActivityData } from "./activityService";
@@ -16,6 +17,7 @@ type ActivityCardProps = {
 // This week's activity strip and streaks (#92). Its own card with its own
 // loading and error states, so a failure here never hides the solve counts.
 export default function ActivityCard({ reloadKey }: ActivityCardProps) {
+  const { timeZone } = useTimeZone();
   const [data, setData] = useState<ActivityData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [retries, setRetries] = useState(0);
@@ -24,7 +26,7 @@ export default function ActivityCard({ reloadKey }: ActivityCardProps) {
 
   useEffect(() => {
     let cancelled = false;
-    getActivity().then(
+    getActivity(timeZone).then(
       (next) => {
         if (cancelled) return;
         setData(next);
@@ -38,7 +40,7 @@ export default function ActivityCard({ reloadKey }: ActivityCardProps) {
     return () => {
       cancelled = true;
     };
-  }, [reloadKey, retries]);
+  }, [reloadKey, retries, timeZone]);
 
   let body;
   if (error) {
@@ -153,7 +155,11 @@ export default function ActivityCard({ reloadKey }: ActivityCardProps) {
           )}
         </InfoTip>
       </header>
-      {view === "you" ? body : <FriendStreaks reloadKey={reloadKey} />}
+      {view === "you" ? (
+        body
+      ) : (
+        <FriendStreaks reloadKey={reloadKey} timeZone={timeZone} />
+      )}
     </section>
   );
 }

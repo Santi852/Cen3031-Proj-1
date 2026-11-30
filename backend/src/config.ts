@@ -28,5 +28,27 @@ export function readConfig(environment: NodeJS.ProcessEnv = process.env) {
       "FRONTEND_ORIGIN must be a full HTTP or HTTPS origin without a path.",
     );
   }
-  return { databaseUrl, jwtSecret, port, frontendOrigin };
+
+  const leetcodeMode = environment.LEETCODE_MODE ?? "live";
+  if (leetcodeMode !== "live" && leetcodeMode !== "demo") {
+    throw new Error("LEETCODE_MODE must be live or demo.");
+  }
+  if (leetcodeMode === "demo" && environment.NODE_ENV === "production") {
+    throw new Error("Demo mode is unavailable in production.");
+  }
+  const databaseName = decodeURI(new URL(databaseUrl).pathname.slice(1));
+  const demoDatabase = /_(demo|e2e)$/.test(databaseName);
+  if (demoDatabase !== (leetcodeMode === "demo")) {
+    throw new Error(
+      "Demo database names must end in _demo or _e2e and can only be used in demo mode.",
+    );
+  }
+
+  return {
+    databaseUrl,
+    jwtSecret,
+    port,
+    frontendOrigin,
+    leetcodeMode,
+  } as const;
 }

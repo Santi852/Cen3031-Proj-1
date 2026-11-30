@@ -13,7 +13,13 @@ import { getFriendStreaks, type StreakBoard } from "./activityService";
 
 // The Friends tab of the Activity card: you and the people you follow, ranked
 // by day streak. Same rows and "top 3 + you" rule as the Social leaderboard.
-export default function FriendStreaks({ reloadKey }: { reloadKey: number }) {
+export default function FriendStreaks({
+  reloadKey,
+  timeZone,
+}: {
+  reloadKey: number;
+  timeZone: string;
+}) {
   const { user } = useAuth();
   const { badge: myBadge } = useMyBadge(user?.id);
   const [board, setBoard] = useState<StreakBoard | null>(null);
@@ -23,7 +29,7 @@ export default function FriendStreaks({ reloadKey }: { reloadKey: number }) {
   useEffect(() => {
     let cancelled = false;
     const load = () =>
-      getFriendStreaks().then(
+      getFriendStreaks(timeZone).then(
         (next) => {
           if (cancelled) return;
           setBoard(next);
@@ -43,7 +49,7 @@ export default function FriendStreaks({ reloadKey }: { reloadKey: number }) {
       cancelled = true;
       window.removeEventListener(FOLLOWING_CHANGED, load);
     };
-  }, [reloadKey, retries]);
+  }, [reloadKey, retries, timeZone]);
 
   if (error) {
     return (

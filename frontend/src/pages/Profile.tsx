@@ -6,13 +6,12 @@ import { useApiStatus } from "../components/useApiStatus";
 import GoalSettings from "../goals/GoalSettings";
 import { useWeeklyGoal } from "../goals/useWeeklyGoal";
 import { getLinkedAccount } from "../leetcode/linkService";
+import TimeZoneForm from "../settings/TimeZoneForm";
 
-// Account details, weekly goal, linked services and sign out. Later also the
-// home for the timezone setting (1-11).
 export default function Profile() {
   const { user, signOut } = useAuth();
   const navigate = useNavigate();
-  const apiStatus = useApiStatus();
+  const { status: apiStatus } = useApiStatus();
   const weeklyGoal = useWeeklyGoal(user?.id);
   // undefined until the server answers, null if nothing is linked.
   const [leetcodeUsername, setLeetcodeUsername] = useState<
@@ -52,6 +51,7 @@ export default function Profile() {
       </div>
 
       <GoalSettings {...weeklyGoal} />
+      <TimeZoneForm />
 
       <section className="profile-card" aria-labelledby="linked-accounts">
         <h3 id="linked-accounts">Linked accounts</h3>

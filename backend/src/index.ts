@@ -2,6 +2,7 @@ import "dotenv/config";
 import { Pool } from "pg";
 import { createApp } from "./app.js";
 import { readConfig } from "./config.js";
+import { seedDemoProblems } from "./demoConnector.js";
 
 const config = readConfig();
 const database = new Pool({
@@ -11,10 +12,14 @@ const database = new Pool({
   max: 10,
 });
 database.on("error", () => console.error("Database connection failed."));
+if (config.leetcodeMode === "demo") {
+  await seedDemoProblems(database);
+}
 const app = createApp({
   database,
   jwtSecret: config.jwtSecret,
   frontendOrigin: config.frontendOrigin,
+  leetcodeMode: config.leetcodeMode,
 });
 const server = app.listen(config.port, () =>
   console.log(`API on http://localhost:${config.port}`),

@@ -3,7 +3,6 @@ import { getFollowing } from "../friends/friendService";
 import { getLinkedAccount } from "../leetcode/linkService";
 import {
   addDays,
-  browserTimeZone,
   dailyStreak,
   dateKey,
   currentWeek,
@@ -46,9 +45,8 @@ export type ActivityData = {
 //   "error" the request fails
 const SCENARIO: "demo" | "new" | "empty" | "error" = "demo";
 
-export async function getActivity(): Promise<ActivityData> {
+export async function getActivity(timeZone: string): Promise<ActivityData> {
   await new Promise((r) => setTimeout(r, 300)); // feel like a network call
-  const timeZone = browserTimeZone();
   const today = dateKey(new Date(), timeZone);
 
   if (SCENARIO === "error") throw new Error("Couldn't load your activity.");
@@ -107,13 +105,13 @@ export type StreakBoard = {
   followingCount: number;
 };
 
-export async function getFriendStreaks(): Promise<StreakBoard> {
+export async function getFriendStreaks(timeZone: string): Promise<StreakBoard> {
   const user = getCurrentUser();
   if (!user) throw new Error("Sign in to see your friends' streaks.");
   // Your own row: your real id (so it gets highlighted), your LeetCode name
   // and your streak from the activity stub.
   const [activity, account, following] = await Promise.all([
-    getActivity(),
+    getActivity(timeZone),
     getLinkedAccount().catch(() => null),
     getFollowing(user),
   ]);
