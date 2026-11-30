@@ -96,7 +96,7 @@ describe("PostgreSQL schema v1", { concurrent: false }, () => {
       "${schema}".submissions,
       "${schema}".leetcode_accounts,
       "${schema}".problems,
-      "${schema}".users RESTART IDENTITY`);
+      "${schema}".users RESTART IDENTITY CASCADE`);
   });
 
   afterAll(async () => {
@@ -113,7 +113,7 @@ describe("PostgreSQL schema v1", { concurrent: false }, () => {
     const history = await client.query(
       "SELECT * FROM pgmigrations ORDER BY id",
     );
-    expect(history.rows).toHaveLength(2);
+    expect(history.rows).toHaveLength(3);
 
     expect(await migrate("up")).toEqual([]);
     expect(await migrate("up")).toEqual([]);
@@ -129,7 +129,7 @@ describe("PostgreSQL schema v1", { concurrent: false }, () => {
   it("rolls back and reapplies inside its temporary schema", async () => {
     await createUser();
     try {
-      expect(await migrate("down")).toHaveLength(2);
+      expect(await migrate("down")).toHaveLength(3);
       const tables = await client.query<{ table_name: string }>(
         `SELECT table_name FROM information_schema.tables
           WHERE table_schema = $1 ORDER BY table_name`,
