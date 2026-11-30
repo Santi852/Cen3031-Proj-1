@@ -12,17 +12,19 @@ export default function VoteButton({ post }: { post: Post }) {
   const [votes, setVotes] = useState(post.votes);
   const [voted, setVoted] = useState(post.voted);
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const isOwn = user?.id === post.authorId;
 
   async function toggle() {
-    if (!user || isOwn) return;
+    if (!user || isOwn || busy) return;
+    setBusy(true);
     const before = { votes, voted };
     // Optimistic: show the new state first, fix it up with the real answer.
     setVoted(!voted);
     setVotes(votes + (voted ? -1 : 1));
     setError(null);
     try {
-      const saved = await toggleVote(post, user);
+      const saved = await toggleVote(post);
       setVotes(saved.votes);
       setVoted(saved.voted);
     } catch (err) {
@@ -33,6 +35,8 @@ export default function VoteButton({ post }: { post: Post }) {
           ? err.message
           : "Couldn't save your vote.",
       );
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -50,7 +54,8 @@ export default function VoteButton({ post }: { post: Post }) {
       aria-label={label}
       // The tooltip says why it's disabled, or why the vote didn't save.
       title={error ?? (isOwn ? "You can't upvote your own post" : undefined)}
-      disabled={isOwn}
+      disabled={isOwn || busy}
+      aria-busy={busy}
       onClick={() => void toggle()}
     >
       <UpvoteIcon />

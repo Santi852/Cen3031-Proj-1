@@ -1,6 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "../auth/AuthContext";
-import { getLinkedAccount } from "../leetcode/linkService";
 import {
   addComment,
   COMMENT_MAX,
@@ -22,19 +21,23 @@ const dateFormat = new Intl.DateTimeFormat(undefined, {
 // Comments under a solution post (2-19). Two levels: comments on the post,
 // and replies to a comment. Replies can't be replied to, so there's no Reply
 // button on them.
-export default function Comments({ postId }: { postId: string }) {
+export default function Comments({
+  postId,
+  slug,
+}: {
+  postId: string;
+  slug: string;
+}) {
   const { user } = useAuth();
   const [threads, setThreads] = useState<CommentThread[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reloads, setReloads] = useState(0);
   // Which thread's reply box is open (one at a time keeps the page calm).
   const [replyingTo, setReplyingTo] = useState<string | null>(null);
-  // Your name on new comments: your LeetCode username, like on posts.
-  const [myName, setMyName] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    listComments(postId).then(
+    listComments(slug, postId).then(
       (next) => {
         if (cancelled) return;
         setThreads(next);
@@ -50,33 +53,26 @@ export default function Comments({ postId }: { postId: string }) {
     return () => {
       cancelled = true;
     };
-  }, [postId, reloads]);
-
-  useEffect(() => {
-    getLinkedAccount().then(
-      (account) => setMyName(account?.username ?? null),
-      () => setMyName(null),
-    );
-  }, []);
+  }, [slug, postId, reloads]);
 
   const reload = () => setReloads((n) => n + 1);
-  const authorName = myName ?? user?.email.split("@")[0] ?? "You";
 
   async function post(body: string, parentId: string | null) {
     if (!user) return;
-    await addComment(postId, user, authorName, body, parentId);
+    await addComment(slug, postId, body, parentId);
     setReplyingTo(null);
     reload();
   }
 
   async function remove(commentId: string) {
     if (!user) return;
-    await deleteComment(postId, commentId, user);
+    await deleteComment(slug, postId, commentId);
     reload();
   }
 
   const count = threads?.reduce(
-    (n, t) => n + (t.deleted ? 0 : 1) + t.replies.length,
+    (n, t) =>
+      n + (t.deleted ? 0 : 1) + t.replies.filter((r) => !r.deleted).length,
     0,
   );
 

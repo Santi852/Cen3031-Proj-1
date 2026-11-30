@@ -3,7 +3,6 @@ import { Link } from "react-router-dom";
 import {
   listPosts,
   POST_SORTS,
-  sortPosts,
   type Post,
   type PostSort,
 } from "../leetcode/postService";
@@ -23,12 +22,12 @@ export default function PostList({ slug }: { slug: string }) {
   const [reloads, setReloads] = useState(0);
   const [sort, setSort] = useState<PostSort>("votes");
   const [result, setResult] = useState<Result | null>(null);
-  const key = `${slug}:${reloads}`;
+  const key = `${slug}:${sort}:${reloads}`;
 
   useEffect(() => {
-    const requestKey = `${slug}:${reloads}`;
+    const requestKey = `${slug}:${sort}:${reloads}`;
     let cancelled = false;
-    listPosts(slug).then(
+    listPosts(slug, sort).then(
       (posts) => {
         if (!cancelled) setResult({ key: requestKey, ok: true, posts });
       },
@@ -44,7 +43,7 @@ export default function PostList({ slug }: { slug: string }) {
     return () => {
       cancelled = true;
     };
-  }, [slug, reloads]);
+  }, [slug, sort, reloads]);
 
   if (!result || result.key !== key) {
     return <Loading label="Loading posts…" />;
@@ -92,7 +91,7 @@ export default function PostList({ slug }: { slug: string }) {
         </div>
       )}
       <ul className="post-list">
-        {sortPosts(result.posts, sort).map((post) => (
+        {result.posts.map((post) => (
           <li key={post.id}>
             {/* The whole card is the link, so anywhere on it is a tap target.
               The code stays on the post's own page. */}
