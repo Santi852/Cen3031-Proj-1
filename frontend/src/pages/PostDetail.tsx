@@ -95,7 +95,7 @@ export default function PostDetail() {
         label={`${labelFor(LANGUAGES, post.language)} code`}
       />
       {isOwner && <OwnerActions slug={slug} post={post} />}
-      <Comments postId={post.id} />
+      <Comments postId={post.id} slug={slug} />
     </section>
   );
 }
