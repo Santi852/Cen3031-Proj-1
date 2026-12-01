@@ -4,6 +4,9 @@ import { createApp } from "./app.js";
 import { readConnectionConfig } from "./sprint2/connections.js";
 import { readConfig } from "./config.js";
 import { seedDemoProblems } from "./demoConnector.js";
+import { startBackgroundJob } from "./sprint2/backgroundJob.js";
+import { createProductivityJob } from "./sprint2/productivityJob.js";
+import { createSecretBox } from "./sprint2/secrets.js";
 
 const config = readConfig();
 const connections = readConnectionConfig();
@@ -27,10 +30,21 @@ const app = createApp({
 const server = app.listen(config.port, () =>
   console.log(`API on http://localhost:${config.port}`),
 );
+const stopProductivity =
+  config.leetcodeMode === "live" && connections.connectionEncryptionKey
+    ? startBackgroundJob(
+        createProductivityJob(
+          database,
+          createSecretBox(connections.connectionEncryptionKey),
+        ),
+        "Productivity sync failed.",
+      )
+    : undefined;
 
 function shutdown() {
+  const stopped = stopProductivity?.();
   server.close(() => {
-    void database.end();
+    void Promise.resolve(stopped).then(() => database.end());
   });
 }
 process.once("SIGTERM", shutdown);

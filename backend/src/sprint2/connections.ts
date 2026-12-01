@@ -71,7 +71,8 @@ export async function saveConnection(
   await db.query(
     `INSERT INTO service_connections(user_id,provider,account_name,token_ciphertext,status,expires_at,last_checked_at)
     VALUES($1,$2,$3,$4,'connected',$5,now()) ON CONFLICT(user_id,provider) DO UPDATE SET account_name=EXCLUDED.account_name,
-    token_ciphertext=EXCLUDED.token_ciphertext,status='connected',expires_at=EXCLUDED.expires_at,last_checked_at=now(),updated_at=now()`,
+    token_ciphertext=EXCLUDED.token_ciphertext,status='connected',expires_at=EXCLUDED.expires_at,last_checked_at=now(),
+    next_sync_at='-infinity',sync_failures=0,updated_at=now()`,
     [user, provider, account, box.seal(token, `${user}:${provider}`), expires],
   );
 }
@@ -131,6 +132,7 @@ export async function syncProductivity(
     key: string,
     now: Date,
   ) => Promise<ProductivityDay[]>,
+  expectedCiphertext?: string,
 ) {
   const row = (
     await db.query<{
@@ -143,7 +145,11 @@ export async function syncProductivity(
       [user, provider],
     )
   ).rows[0];
-  if (!row?.token_ciphertext || row.status === "disconnected")
+  if (
+    !row?.token_ciphertext ||
+    row.status === "disconnected" ||
+    (expectedCiphertext && row.token_ciphertext !== expectedCiphertext)
+  )
     throw new ApiError(409, "unlinked", "Connect the service first.");
   const ciphertext = row.token_ciphertext;
   try {

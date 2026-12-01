@@ -657,6 +657,54 @@ it("validates and stores a WakaTime token without returning it", async () => {
   });
 });
 
+it("schedules each connector for six hours and respects provider retry delays", async () => {
+  const { createProductivityJob } =
+    await import("../src/sprint2/productivityJob.js");
+  await saveConnection(db, box, ids[0], "github", "one", "github-test");
+  await saveConnection(
+    db,
+    box,
+    ids[0],
+    "wakatime",
+    "WakaTime",
+    "wakatime-test",
+  );
+  providerFetch
+    .mockResolvedValueOnce(Response.json([]))
+    .mockResolvedValueOnce(
+      new Response(null, { status: 429, headers: { "Retry-After": "120" } }),
+    )
+    .mockResolvedValueOnce(Response.json({ data: [] }))
+    .mockResolvedValueOnce(Response.json([]));
+  const run = createProductivityJob(db, box, providerFetch);
+  const at = (minutes: number) => new Date(now.getTime() + minutes * 60_000);
+
+  await run(at(0));
+  expect(providerFetch).toHaveBeenCalledTimes(2);
+  await run(at(1));
+  expect(providerFetch).toHaveBeenCalledTimes(2);
+  await run(at(2));
+  expect(providerFetch).toHaveBeenCalledTimes(3);
+  await run(at(359));
+  expect(providerFetch).toHaveBeenCalledTimes(3);
+  await run(at(360));
+  expect(providerFetch).toHaveBeenCalledTimes(4);
+  expect(String(providerFetch.mock.calls[2]?.[0])).toMatch(/wakatime/);
+  expect(String(providerFetch.mock.calls[3]?.[0])).toMatch(/github/);
+});
+
+it("does not let two background workers run the same connection", async () => {
+  const { createProductivityJob } =
+    await import("../src/sprint2/productivityJob.js");
+  await saveConnection(db, box, ids[0], "github", "one", "github-test");
+  providerFetch.mockResolvedValue(Response.json([]));
+  await Promise.all([
+    createProductivityJob(db, box, providerFetch)(now),
+    createProductivityJob(db, box, providerFetch)(now),
+  ]);
+  expect(providerFetch).toHaveBeenCalledTimes(1);
+});
+
 it("marks revoked/expired connections stale, preserves totals, and ignores provider outages", async () => {
   await saveConnection(db, box, ids[0], "github", "one", "provider-token");
   await transaction(db, (c) =>
