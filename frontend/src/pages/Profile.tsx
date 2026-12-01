@@ -3,7 +3,11 @@ import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import HelpSheet from "../components/HelpSheet";
 import { useApiStatus } from "../components/useApiStatus";
-import GithubConnection from "../connections/GithubConnection";
+import {
+  find,
+  getConnections,
+  type Connections,
+} from "../connections/connectionService";
 import GoalSettings from "../goals/GoalSettings";
 import { useWeeklyGoal } from "../goals/useWeeklyGoal";
 import { getLinkedAccount } from "../leetcode/linkService";
@@ -19,6 +23,7 @@ export default function Profile() {
     string | null | undefined
   >(undefined);
   const [linkError, setLinkError] = useState(false);
+  const [connections, setConnections] = useState<Connections | null>(null);
   // Help used to be in the top bar; Friends took that spot (#93).
   const [helpOpen, setHelpOpen] = useState(false);
 
@@ -32,10 +37,32 @@ export default function Profile() {
         if (!cancelled) setLinkError(true);
       },
     );
+    getConnections().then(
+      (data) => {
+        if (!cancelled) setConnections(data);
+      },
+      () => {}, // the row still links to the page, which shows the error
+    );
     return () => {
       cancelled = true;
     };
   }, []);
+
+  // A broken token is easy to miss on its own page, so Profile calls it out.
+  const staleNames = (["github", "wakatime"] as const)
+    .filter((p) => find(connections, p)?.status === "stale")
+    .map((p) => (p === "github" ? "GitHub" : "WakaTime"));
+  const stale = staleNames.length ? staleNames.join(" and ") : null;
+
+  function connectionSummary() {
+    if (linkError) return "Couldn't load";
+    if (leetcodeUsername === undefined) return "Loading…";
+    const linked = [leetcodeUsername ? "LeetCode" : null];
+    if (find(connections, "github")) linked.push("GitHub");
+    if (find(connections, "wakatime")) linked.push("WakaTime");
+    const names = linked.filter(Boolean);
+    return names.length ? names.join(" · ") : "Nothing connected yet";
+  }
 
   async function handleSignOut() {
     await signOut();
@@ -52,30 +79,25 @@ export default function Profile() {
       </div>
 
       <GoalSettings {...weeklyGoal} />
-      <GithubConnection />
       <TimeZoneForm />
 
-      <section className="profile-card" aria-labelledby="linked-accounts">
-        <h3 id="linked-accounts">Linked accounts</h3>
+      <section className="profile-card" aria-labelledby="connections-heading">
         <div className="profile-row">
           <div>
-            <p className="profile-row-title">LeetCode</p>
-            <p className="profile-row-detail">
-              {linkError
-                ? "Couldn't load"
-                : leetcodeUsername === undefined
-                  ? "Loading…"
-                  : (leetcodeUsername ?? "Not linked")}
-            </p>
+            <h3 id="connections-heading" className="profile-row-title">
+              Connections
+            </h3>
+            <p className="profile-row-detail">{connectionSummary()}</p>
           </div>
-          {/* The API doesn't allow switching accounts once linked, so there's
-              no Change button. */}
-          {leetcodeUsername === null && (
-            <Link to="/link-account" className="button button-secondary">
-              Link
-            </Link>
-          )}
+          <Link to="/profile/connections" className="button button-secondary">
+            Manage
+          </Link>
         </div>
+        {stale && (
+          <p className="profile-alert" role="alert">
+            {stale} needs reconnecting.
+          </p>
+        )}
       </section>
 
       <section className="profile-card" aria-labelledby="help-heading">
