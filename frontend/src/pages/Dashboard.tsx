@@ -8,6 +8,8 @@ import EmptyState from "../components/EmptyState";
 import ErrorMessage from "../components/ErrorMessage";
 import InfoTip from "../components/InfoTip";
 import Loading from "../components/Loading";
+import RangeToggle from "../components/RangeToggle";
+import CodingCard from "../productivity/CodingCard";
 import { goalProgress, progressMessage } from "../goals/goal";
 import { useWeeklyGoal, type GoalState } from "../goals/useWeeklyGoal";
 import { RefreshButton, SyncStatus } from "../components/RefreshButton";
@@ -18,11 +20,6 @@ import {
 } from "../leetcode/dashboardService";
 import type { DifficultyCounts } from "../leetcode/linkService";
 import { useSync } from "../leetcode/useSync";
-
-const RANGES: { value: DashboardRange; label: string }[] = [
-  { value: "week", label: "This week" },
-  { value: "30d", label: "Last 30 days" },
-];
 
 // The outcome of one request. `key` says which request it answers, so the
 // page can tell a fresh answer from one left over from the previous range.
@@ -121,24 +118,8 @@ export default function Dashboard() {
             <div className="dashboard-card-actions">
               <RefreshButton sync={sync} />
               {/* The range filters everything in the card, so it sits at the
-                top. aria-pressed tells screen readers which one is selected. */}
-              <div
-                className="range-toggle"
-                role="group"
-                aria-label="Time range"
-              >
-                {RANGES.map((r) => (
-                  <button
-                    key={r.value}
-                    type="button"
-                    className="range-toggle-option"
-                    aria-pressed={range === r.value}
-                    onClick={() => setRange(r.value)}
-                  >
-                    {r.label}
-                  </button>
-                ))}
-              </div>
+                top. */}
+              <RangeToggle value={range} onChange={setRange} />
               <InfoTip label="About LeetCode solves">
                 <p>
                   Problems you solved for the first time on LeetCode in the
@@ -192,6 +173,7 @@ export default function Dashboard() {
             <SyncStatus sync={sync} />
           </footer>
         </section>
+        <CodingCard reloadKey={reloads} />
       </>
     );
   }
