@@ -705,6 +705,52 @@ it("does not let two background workers run the same connection", async () => {
   expect(providerFetch).toHaveBeenCalledTimes(1);
 });
 
+it("snapshots global and league ranks at 23:59 UTC and starts the next week at zero", async () => {
+  const { lockClosedWeeks } = await import("../src/sprint2/weeklyLock.js");
+  const week = "2026-11-23";
+  await db.query(
+    "UPDATE leetcode_accounts SET linked_at='2026-11-24T12:00:00Z'",
+  );
+  const group = await data(
+    await call("/groups", "POST", { name: "Weekly league" }),
+  );
+  await call("/groups/join", "POST", { code: group.joinCode }, 1);
+  await db.query(
+    "UPDATE group_memberships SET joined_at='2026-11-24T12:00:00Z'",
+  );
+  await db.query(
+    `INSERT INTO weekly_scores(user_id,week_start,points,score_reached_at)
+    VALUES($1,$3,5,'2026-11-24T12:00:00Z'),($2,$3,5,'2026-11-25T12:00:00Z')`,
+    [ids[0], ids[1], week],
+  );
+  const snapshot = async () =>
+    (
+      await db.query(
+        "SELECT standings FROM weekly_leaderboard_snapshots WHERE week_start=$1",
+        [week],
+      )
+    ).rows[0]?.standings;
+
+  await lockClosedWeeks(db, new Date("2026-11-29T23:58:59Z"));
+  expect(await snapshot()).toBeUndefined();
+  now = new Date("2026-11-29T23:59:00Z");
+  await Promise.all([lockClosedWeeks(db, now), lockClosedWeeks(db, now)]);
+  const standings = await snapshot();
+  expect(standings).toEqual(
+    expect.arrayContaining([
+      { board: "global", userId: ids[0], username: "one", rank: 1, points: 5 },
+      { board: "global", userId: ids[1], username: "two", rank: 2, points: 5 },
+      { board: group.id, userId: ids[1], username: "two", rank: 2, points: 5 },
+    ]),
+  );
+  now = new Date("2026-11-30T00:00:00Z");
+  const leaderboard = await data<{ top: { points: number }[] }>(
+    await call("/leaderboard"),
+  );
+  expect(leaderboard.top.map((row) => row.points)).toEqual([0, 0, 0]);
+  expect(await snapshot()).toEqual(standings);
+});
+
 it("marks revoked/expired connections stale, preserves totals, and ignores provider outages", async () => {
   await saveConnection(db, box, ids[0], "github", "one", "provider-token");
   await transaction(db, (c) =>
