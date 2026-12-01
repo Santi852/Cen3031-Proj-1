@@ -590,6 +590,33 @@ it("rejects expired OAuth state and broader grants without storing tokens", asyn
     0,
   );
 });
+it("saves daily GitHub totals without adding them again after sync", async () => {
+  await saveConnection(db, box, ids[0], "github", "one", "test-token");
+  providerFetch.mockImplementation(async (url) =>
+    String(url).includes("/user/repos")
+      ? Response.json([{ id: 100, private: false }])
+      : Response.json([
+          {
+            sha: "unique",
+            commit: { committer: { date: "2026-11-29T09:00:00Z" } },
+          },
+        ]),
+  );
+  for (let attempt = 0; attempt < 2; attempt++) {
+    expect((await call("/connections/github/sync", "POST")).status).toBe(204);
+  }
+  const totals = await db.query(
+    "SELECT github_commits FROM daily_totals WHERE user_id=$1 AND day=$2",
+    [ids[0], "2026-11-29"],
+  );
+  expect(totals.rows).toEqual([{ github_commits: 1 }]);
+  providerFetch.mockResolvedValue(new Response(null, { status: 401 }));
+  expect((await call("/connections/github/sync", "POST")).status).toBe(409);
+  expect((await data(await call("/connections"))).connections[0]?.status).toBe(
+    "stale",
+  );
+});
+
 it("marks revoked/expired connections stale, preserves totals, and ignores provider outages", async () => {
   await saveConnection(db, box, ids[0], "github", "one", "provider-token");
   await transaction(db, (c) =>
