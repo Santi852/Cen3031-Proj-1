@@ -25,7 +25,7 @@ export default function GithubConnection() {
       active = false;
     };
   }, []);
-  async function act(action: "start" | "check" | "disconnect") {
+  async function act(action: "start" | "check" | "sync" | "disconnect") {
     setBusy(true);
     setError("");
     try {
@@ -38,10 +38,10 @@ export default function GithubConnection() {
         return;
       }
       await apiFetch(
-        action === "check"
-          ? "/connections/github/check"
-          : "/connections/github",
-        { method: action === "check" ? "POST" : "DELETE" },
+        action === "disconnect"
+          ? "/connections/github"
+          : `/connections/github/${action}`,
+        { method: action === "disconnect" ? "DELETE" : "POST" },
       );
       setData(await apiFetch<Status>("/connections"));
     } catch (e) {
@@ -89,6 +89,16 @@ export default function GithubConnection() {
           onClick={() => void act("check")}
         >
           Check connection
+        </button>
+      )}
+      {github?.status === "connected" && (
+        <button
+          type="button"
+          className="button button-secondary"
+          disabled={busy}
+          onClick={() => void act("sync")}
+        >
+          Sync public commits
         </button>
       )}
       {github && github.status !== "disconnected" && (

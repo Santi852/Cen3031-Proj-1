@@ -266,7 +266,9 @@ export function createSocialRouter(options: SprintOptions) {
         : weekStart(end);
     const days = (
       await db.query(
-        `SELECT to_char(day,'YYYY-MM-DD') AS date,github_commits AS "githubCommits",ide_seconds AS "ideSeconds" FROM daily_totals WHERE user_id=$1 AND day BETWEEN $2 AND $3 ORDER BY day`,
+        `SELECT to_char(day,'YYYY-MM-DD') AS date,github_commits AS "githubCommits",
+        ide_seconds AS "ideSeconds",ide_languages AS "ideLanguages" FROM daily_totals
+        WHERE user_id=$1 AND day BETWEEN $2 AND $3 ORDER BY day`,
         [
           res.locals.user.id,
           start.toISOString().slice(0, 10),

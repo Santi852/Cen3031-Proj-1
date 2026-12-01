@@ -179,6 +179,17 @@ it("atomically syncs, deduplicates and preserves the earliest known solve", asyn
     (await db.query("SELECT points FROM weekly_scores")).rows[0].points,
   ).toBe(4);
 });
+it("imports solves without changing weekly scores after the Sunday lock", async () => {
+  await link();
+  now = new Date("2026-11-01T23:59:30Z");
+  recent.mockResolvedValue([solve("two-sum", "easy", "2026-11-01T23:58:00Z")]);
+  expect((await call("/leetcode/sync", "POST")).status).toBe(200);
+  expect((await db.query("SELECT source FROM submissions")).rows).toEqual([
+    { source: "leetcode" },
+  ]);
+  expect((await db.query("SELECT * FROM weekly_scores")).rows).toEqual([]);
+});
+
 it("serializes simultaneous syncs and returns a rounded cooldown with Retry-After", async () => {
   await link();
   const rs = await Promise.all([

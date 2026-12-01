@@ -6,7 +6,10 @@ import { createUserStore } from "../auth/users.js";
 import { createTokenService } from "../auth/tokens.js";
 import { ApiError } from "../leetcode.js";
 import type { SprintOptions } from "../sprint1.js";
-import { transaction, type Queryable } from "./db.js";
+import { transaction, type Database, type Queryable } from "./db.js";
+import { createGithubCollector } from "./githubCollector.js";
+import type { ProductivityDay } from "./providerActivity.js";
+import { createWakaTimeCollector } from "./wakaTimeCollector.js";
 import { createSecretBox, type SecretBox } from "./secrets.js";
 export type GithubConfig = {
   clientId: string;
@@ -68,7 +71,8 @@ export async function saveConnection(
   await db.query(
     `INSERT INTO service_connections(user_id,provider,account_name,token_ciphertext,status,expires_at,last_checked_at)
     VALUES($1,$2,$3,$4,'connected',$5,now()) ON CONFLICT(user_id,provider) DO UPDATE SET account_name=EXCLUDED.account_name,
-    token_ciphertext=EXCLUDED.token_ciphertext,status='connected',expires_at=EXCLUDED.expires_at,last_checked_at=now(),updated_at=now()`,
+    token_ciphertext=EXCLUDED.token_ciphertext,status='connected',expires_at=EXCLUDED.expires_at,last_checked_at=now(),
+    next_sync_at='-infinity',sync_failures=0,updated_at=now()`,
     [user, provider, account, box.seal(token, `${user}:${provider}`), expires],
   );
 }
@@ -89,7 +93,7 @@ export async function saveProductivityTotals(
   db: Queryable,
   user: string,
   provider: "github" | "wakatime",
-  days: { date: string; total: number }[],
+  days: ProductivityDay[],
 ) {
   for (const day of days) {
     if (
@@ -102,12 +106,83 @@ export async function saveProductivityTotals(
     )
       throw new ApiError(503, "unavailable", "Invalid provider totals.");
   }
-  const column = provider === "github" ? "github_commits" : "ide_seconds";
-  for (const day of [...days].sort((a, b) => a.date.localeCompare(b.date)))
-    await db.query(
-      `INSERT INTO daily_totals(user_id,day,${column}) VALUES($1,$2,$3) ON CONFLICT(user_id,day) DO UPDATE SET ${column}=EXCLUDED.${column}`,
-      [user, day.date, day.total],
+  for (const day of [...days].sort((a, b) => a.date.localeCompare(b.date))) {
+    if (provider === "github")
+      await db.query(
+        "INSERT INTO daily_totals(user_id,day,github_commits) VALUES($1,$2,$3) ON CONFLICT(user_id,day) DO UPDATE SET github_commits=EXCLUDED.github_commits",
+        [user, day.date, day.total],
+      );
+    else
+      await db.query(
+        `INSERT INTO daily_totals(user_id,day,ide_seconds,ide_languages) VALUES($1,$2,$3,$4)
+        ON CONFLICT(user_id,day) DO UPDATE SET ide_seconds=EXCLUDED.ide_seconds,ide_languages=EXCLUDED.ide_languages`,
+        [user, day.date, day.total, JSON.stringify(day.languages ?? [])],
+      );
+  }
+}
+export async function syncProductivity(
+  db: Database,
+  box: SecretBox,
+  user: string,
+  provider: "github" | "wakatime",
+  now: Date,
+  collect: (
+    token: string,
+    account: string,
+    key: string,
+    now: Date,
+  ) => Promise<ProductivityDay[]>,
+  expectedCiphertext?: string,
+) {
+  const row = (
+    await db.query<{
+      account_name: string;
+      token_ciphertext: string | null;
+      status: string;
+      expires_at: Date | null;
+    }>(
+      "SELECT account_name,token_ciphertext,status,expires_at FROM service_connections WHERE user_id=$1 AND provider=$2",
+      [user, provider],
+    )
+  ).rows[0];
+  if (
+    !row?.token_ciphertext ||
+    row.status === "disconnected" ||
+    (expectedCiphertext && row.token_ciphertext !== expectedCiphertext)
+  )
+    throw new ApiError(409, "unlinked", "Connect the service first.");
+  const ciphertext = row.token_ciphertext;
+  try {
+    if (row.status === "stale" || (row.expires_at && row.expires_at <= now))
+      throw new ApiError(
+        409,
+        "stale",
+        "Reconnect to sync. Saved activity has been kept.",
+      );
+    const days = await collect(
+      box.open(ciphertext, `${user}:${provider}`),
+      row.account_name,
+      `${user}:${ciphertext}`,
+      now,
     );
+    await transaction(db, async (c) => {
+      const current = await c.query(
+        "UPDATE service_connections SET last_checked_at=$4 WHERE user_id=$1 AND provider=$2 AND token_ciphertext=$3 AND status='connected'",
+        [user, provider, ciphertext, now],
+      );
+      if (!current.rowCount)
+        throw new ApiError(
+          409,
+          "unlinked",
+          "The connection changed. Try again.",
+        );
+      await saveProductivityTotals(c, user, provider, days);
+    });
+  } catch (error) {
+    if (error instanceof ApiError && error.kind === "stale")
+      await markConnectionStale(db, user, provider, ciphertext);
+    throw error;
+  }
 }
 export function createConnectionsRouter(
   options: SprintOptions & ConnectionOptions,
@@ -116,6 +191,8 @@ export function createConnectionsRouter(
   const db = options.database;
   const now = options.now ?? (() => new Date());
   const fetcher = options.providerFetch ?? fetch;
+  const collectGithub = createGithubCollector(fetcher);
+  const collectWakaTime = createWakaTimeCollector(fetcher);
   const box = options.connectionEncryptionKey
     ? createSecretBox(options.connectionEncryptionKey)
     : null;
@@ -361,6 +438,7 @@ export function createConnectionsRouter(
     ).rows;
     res.json({
       githubAvailable: !!config && !!box,
+      wakatimeAvailable: !!box,
       connections: rows.map((c) => ({
         ...c,
         alert:
@@ -407,6 +485,56 @@ export function createConnectionsRouter(
       code_challenge_method: "S256",
     }).toString();
     res.json({ url: url.toString() });
+  });
+  r.put("/wakatime", async (req, res) => {
+    if (!box)
+      throw new ApiError(503, "not_configured", "WakaTime is unavailable.");
+    const token: unknown = req.body?.token;
+    if (typeof token !== "string" || !/^[!-~]{1,1024}$/.test(token))
+      throw new ApiError(
+        400,
+        "invalid_token",
+        "Enter a valid WakaTime OAuth token.",
+      );
+    let days;
+    try {
+      days = await collectWakaTime(token, "", "", now());
+    } catch (error) {
+      if (error instanceof ApiError && error.kind === "stale")
+        throw new ApiError(400, "invalid_token", error.message);
+      throw error;
+    }
+    const user = res.locals.user.id;
+    await transaction(db, async (c) => {
+      await saveConnection(c, box, user, "wakatime", "WakaTime", token);
+      await saveProductivityTotals(c, user, "wakatime", days);
+    });
+    res.status(204).end();
+  });
+  r.post("/wakatime/sync", async (_req, res) => {
+    if (!box)
+      throw new ApiError(503, "not_configured", "WakaTime is unavailable.");
+    await syncProductivity(
+      db,
+      box,
+      res.locals.user.id,
+      "wakatime",
+      now(),
+      collectWakaTime,
+    );
+    res.status(204).end();
+  });
+  r.post("/github/sync", async (_req, res) => {
+    const { box } = configured();
+    await syncProductivity(
+      db,
+      box,
+      res.locals.user.id,
+      "github",
+      now(),
+      collectGithub,
+    );
+    res.status(204).end();
   });
   r.post("/github/check", async (_req, res) => {
     const { box } = configured();
