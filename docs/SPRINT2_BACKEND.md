@@ -49,7 +49,7 @@ All routes below require a valid StackSprint bearer token except the GitHub call
 | GET `/api/problems/:slug/posts?sort=votes\|newest\|complexity&offset=0` | 50 posts; responses also contain votes, viewer's vote and live comment count |
 | GET `/api/connections` | Configuration availability and safe connection status/alerts, never tokens |
 | POST `/api/connections/github/start` | `{url}` and HttpOnly/SameSite OAuth cookie; navigate to the returned URL |
-| GET `/api/connections/github/callback` | Provider callback validates state/cookie/PKCE and redirects to Profile |
+| GET `/api/connections/github/callback` | Provider callback validates state/cookie/PKCE and redirects to /profile/connections |
 | POST `/api/connections/github/check` | Check token validity; 409 stale versus 503 temporary provider failure |
 | DELETE `/api/connections/:provider` | Remove local credentials, keep saved activity; provider is github or wakatime |
 

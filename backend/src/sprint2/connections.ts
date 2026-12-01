@@ -418,7 +418,7 @@ export function createConnectionsRouter(
       );
     });
     res.redirect(
-      `${options.frontendOrigin ?? "http://localhost:5173"}/profile?github=connected`,
+      `${options.frontendOrigin ?? "http://localhost:5173"}/profile/connections?github=connected`,
     );
   });
   r.use(

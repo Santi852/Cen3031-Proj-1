@@ -551,7 +551,7 @@ it("binds OAuth to its browser and user, validates PKCE, encrypts the token, and
   const r = await callback(state, start.cookie);
   expect(r.status).toBe(302);
   expect(r.headers.get("location")).toBe(
-    "http://localhost:5173/profile?github=connected",
+    "http://localhost:5173/profile/connections?github=connected",
   );
   const stored = (
     await db.query("SELECT user_id,token_ciphertext FROM service_connections")

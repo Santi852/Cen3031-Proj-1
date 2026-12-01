@@ -10,6 +10,7 @@ import Problem from "./pages/Problem";
 import Problems from "./pages/Problems";
 import PostDetail from "./pages/PostDetail";
 import PostEditor from "./pages/PostEditor";
+import Connections from "./pages/Connections";
 import Profile from "./pages/Profile";
 import NotFound from "./pages/NotFound";
 import RequireAuth from "./auth/RequireAuth";
@@ -28,6 +29,7 @@ export default function App() {
             element={<Navigate to="/social" replace />}
           />
           <Route path="profile" element={<Profile />} />
+          <Route path="profile/connections" element={<Connections />} />
           <Route path="link-account" element={<LinkAccount />} />
           <Route path="problems" element={<Problems />} />
           <Route path="problem/:slug" element={<Problem />} />
