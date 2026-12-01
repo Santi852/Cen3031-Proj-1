@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { readdirSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { runner } from "node-pg-migrate";
@@ -20,6 +21,10 @@ const client = new Client({
 const migrationsDirectory = fileURLToPath(
   new URL("../migrations", import.meta.url),
 );
+const migrationNames = readdirSync(migrationsDirectory)
+  .filter((name) => /^\d+_.+\.(js|sql)$/.test(name))
+  .sort()
+  .map((name) => name.slice(0, name.lastIndexOf(".")));
 const firstSolvedAt = "2026-10-12T12:00:00Z";
 const verifiedAt = "2026-10-12T12:05:00Z";
 let connected = false;
@@ -113,7 +118,7 @@ describe("PostgreSQL schema v1", { concurrent: false }, () => {
     const history = await client.query(
       "SELECT * FROM pgmigrations ORDER BY id",
     );
-    expect(history.rows).toHaveLength(3);
+    expect(history.rows.map((row) => row.name)).toEqual(migrationNames);
 
     expect(await migrate("up")).toEqual([]);
     expect(await migrate("up")).toEqual([]);
@@ -129,7 +134,7 @@ describe("PostgreSQL schema v1", { concurrent: false }, () => {
   it("rolls back and reapplies inside its temporary schema", async () => {
     await createUser();
     try {
-      expect(await migrate("down")).toHaveLength(3);
+      expect(await migrate("down")).toHaveLength(migrationNames.length);
       const tables = await client.query<{ table_name: string }>(
         `SELECT table_name FROM information_schema.tables
           WHERE table_schema = $1 ORDER BY table_name`,

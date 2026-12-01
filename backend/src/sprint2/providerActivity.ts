@@ -1,6 +1,10 @@
 import { ApiError } from "../leetcode.js";
 
-export type ProductivityDay = { date: string; total: number };
+export type ProductivityDay = {
+  date: string;
+  total: number;
+  languages?: { name: string; seconds: number }[];
+};
 
 export function activityDates(now: Date): [string, string] {
   const yesterday = new Date(now.getTime() - 86_400_000);

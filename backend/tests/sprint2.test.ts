@@ -617,6 +617,46 @@ it("saves daily GitHub totals without adding them again after sync", async () =>
   );
 });
 
+it("validates and stores a WakaTime token without returning it", async () => {
+  providerFetch.mockResolvedValueOnce(new Response(null, { status: 401 }));
+  expect(
+    (await call("/connections/wakatime", "PUT", { token: "invalid-token" }))
+      .status,
+  ).toBe(400);
+  expect((await data(await call("/connections"))).connections).toEqual([]);
+
+  providerFetch.mockResolvedValueOnce(
+    Response.json({
+      data: [
+        {
+          range: { date: "2026-11-29" },
+          grand_total: { total_seconds: 90 },
+          languages: [{ name: "TypeScript", total_seconds: 90 }],
+        },
+      ],
+    }),
+  );
+  const token = "personal-test-token";
+  expect((await call("/connections/wakatime", "PUT", { token })).status).toBe(
+    204,
+  );
+  expect(await (await call("/connections")).text()).not.toContain(token);
+  const lookup = await db.query(
+    "SELECT token_ciphertext FROM service_connections WHERE user_id=$1 AND provider='wakatime'",
+    [ids[0]],
+  );
+  expect(lookup.rows[0]?.token_ciphertext).not.toBe(token);
+  const dashboard = await data<{ days: unknown[] }>(
+    await call("/dashboard/productivity?range=30d"),
+  );
+  expect(dashboard.days).toContainEqual({
+    date: "2026-11-29",
+    githubCommits: 0,
+    ideSeconds: 90,
+    ideLanguages: [{ name: "TypeScript", seconds: 90 }],
+  });
+});
+
 it("marks revoked/expired connections stale, preserves totals, and ignores provider outages", async () => {
   await saveConnection(db, box, ids[0], "github", "one", "provider-token");
   await transaction(db, (c) =>
