@@ -11,13 +11,24 @@ const CHANGED = "stacksprint:badge-changed";
 export function useMyBadge(userId: string | undefined) {
   const [badge, setBadge] = useState<Badge>(DEFAULT_BADGE);
 
+  const [error, setError] = useState("");
+
   useEffect(() => {
     if (!userId) return;
     let cancelled = false;
     const load = () =>
-      getBadge(userId).then((saved) => {
-        if (!cancelled) setBadge(saved);
-      });
+      getBadge(userId).then(
+        (saved) => {
+          if (!cancelled) {
+            setBadge(saved);
+            setError("");
+          }
+        },
+        () => {
+          if (!cancelled)
+            setError("Could not load your badge. Please reload to try again.");
+        },
+      );
     load();
     window.addEventListener(CHANGED, load);
     return () => {
@@ -29,8 +40,9 @@ export function useMyBadge(userId: string | undefined) {
   async function save(next: Badge) {
     if (!userId) return;
     setBadge(await saveBadge(userId, next));
+    setError("");
     window.dispatchEvent(new Event(CHANGED));
   }
 
-  return { badge, save };
+  return { badge, save, error };
 }

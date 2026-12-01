@@ -1,4 +1,6 @@
 import express from "express";
+import { board, dashboardCounts } from "./sprint2/social.js";
+import { postSelection, postOrder } from "./sprint2/posts.js";
 import { rateLimit } from "express-rate-limit";
 import type { Pool, PoolClient } from "pg";
 import { createDemoConnector } from "./demoConnector.js";
@@ -31,11 +33,7 @@ export function createSprintRouter(options: SprintOptions) {
     options.connector ??
     (source === "demo" ? createDemoConnector() : createLeetCodeConnector());
   router.use((req, res, next) => {
-    if (
-      !/^\/(leetcode|dashboard|leaderboard|problems|settings)(\/|$)/.test(
-        req.path,
-      )
-    ) {
+    if (!/^\/(leetcode|dashboard|leaderboard|problems)(\/|$)/.test(req.path)) {
       next("router");
       return;
     }
@@ -49,32 +47,6 @@ export function createSprintRouter(options: SprintOptions) {
     requireAuth(createUserStore(db), createTokenService(options.jwtSecret)),
   );
   router.use(express.json({ limit: "128kb" }));
-  router.get("/settings/timezone", async (_req, res) => {
-    const result = await db.query(
-      'SELECT time_zone AS "timeZone" FROM users WHERE id=$1',
-      [res.locals.user.id],
-    );
-    res.json(result.rows[0]);
-  });
-  router.put("/settings/timezone", async (req, res) => {
-    const timeZone = req.body?.timeZone;
-    if (
-      typeof timeZone !== "string" ||
-      !/^[a-z][a-z0-9_+/-]{0,99}$/i.test(timeZone)
-    ) {
-      throw new ApiError(400, "invalid", "Choose a valid time zone.");
-    }
-    try {
-      new Intl.DateTimeFormat("en", { timeZone });
-    } catch {
-      throw new ApiError(400, "invalid", "Choose a valid time zone.");
-    }
-    await db.query("UPDATE users SET time_zone=$2 WHERE id=$1", [
-      res.locals.user.id,
-      timeZone,
-    ]);
-    res.json({ timeZone });
-  });
   router.post(
     ["/leetcode/link", "/leetcode/sync"],
     rateLimit({
@@ -280,14 +252,7 @@ export function createSprintRouter(options: SprintOptions) {
       range === "week"
         ? weekStart(now)
         : new Date(now.getTime() - 30 * 86400000);
-    const counts = { easy: 0, medium: 0, hard: 0 };
-    const rows = await db.query(
-      `SELECT p.difficulty,count(*)::integer AS count FROM submissions s JOIN problems p ON p.id=s.problem_id
-      WHERE user_id=$1 AND source=$4 AND first_solved_at >= $2 AND first_solved_at <= $3 GROUP BY p.difficulty`,
-      [user, start, now, source],
-    );
-    for (const row of rows.rows)
-      counts[row.difficulty as keyof typeof counts] = row.count;
+    const counts = await dashboardCounts(db, user, start, now, source);
     res.json({
       range,
       leetcode: { linked: true, username: account.username, counts },
@@ -300,22 +265,13 @@ export function createSprintRouter(options: SprintOptions) {
         "invalid",
         "Only the weekly leaderboard is supported.",
       );
-    const rows = (
-      await db.query(
-        `WITH ranked AS (
-      SELECT a.user_id AS "userId",a.username,COALESCE(s.points,0) AS points,
-      rank() OVER(ORDER BY COALESCE(s.points,0) DESC,s.score_reached_at ASC NULLS LAST)::integer AS rank
-      FROM leetcode_accounts a LEFT JOIN weekly_scores s ON s.user_id=a.user_id AND s.week_start=$1)
-      SELECT * FROM ranked ORDER BY rank,username,"userId"`,
-        [weekStart(clock()).toISOString().slice(0, 10)],
-      )
-    ).rows;
-    res.json({
-      period: "week",
-      top: rows.slice(0, 4),
-      you: rows.find((x) => x.userId === res.locals.user.id) ?? null,
-    });
+    const scope = req.query.scope ?? "global";
+    if (typeof scope !== "string" || !["global", "friends"].includes(scope))
+      throw new ApiError(400, "invalid", "Scope must be global or friends.");
+    const result = await board(db, res.locals.user.id, clock(), scope);
+    res.json({ period: result.period, top: result.top, you: result.you });
   });
+
   async function gate(user: string, slug: string, required: boolean) {
     if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) || slug.length > 200)
       throw new ApiError(404, "not_found", "Problem not found.");
@@ -341,7 +297,7 @@ export function createSprintRouter(options: SprintOptions) {
       unlocked: p.unlocked,
     });
   });
-  const selection = `SELECT p.id,pr.slug AS "problemSlug",p.user_id AS "authorId",COALESCE(a.username,'Member') AS "authorName",p.title,p.comment,p.code,p.language,p.time_complexity AS "timeComplexity",p.space_complexity AS "spaceComplexity",p.created_at AS "createdAt",p.updated_at AS "updatedAt" FROM posts p JOIN problems pr ON pr.id=p.problem_id LEFT JOIN leetcode_accounts a ON a.user_id=p.user_id`;
+
   router.get("/problems/:slug/posts", async (req, res) => {
     const p = await gate(res.locals.user.id, req.params.slug, true);
     const offset = Number(req.query.offset ?? 0);
@@ -350,8 +306,8 @@ export function createSprintRouter(options: SprintOptions) {
     res.json(
       (
         await db.query(
-          `${selection} WHERE p.problem_id=$1 ORDER BY p.created_at DESC,p.id LIMIT 50 OFFSET $2`,
-          [p.id, offset],
+          `${postSelection()} WHERE p.problem_id=$1 ORDER BY ${postOrder(req.query.sort)} LIMIT 50 OFFSET $2`,
+          [p.id, offset, res.locals.user.id],
         )
       ).rows,
     );
@@ -360,9 +316,10 @@ export function createSprintRouter(options: SprintOptions) {
     const p = await gate(res.locals.user.id, req.params.slug, true);
     checkId(req.params.id);
     const row = (
-      await db.query(`${selection} WHERE p.problem_id=$1 AND p.id=$2`, [
+      await db.query(`${postSelection()} WHERE p.problem_id=$1 AND p.id=$2`, [
         p.id,
         req.params.id,
+        res.locals.user.id,
       ])
     ).rows[0];
     if (!row) throw new ApiError(404, "not_found", "Post not found.");
@@ -389,7 +346,14 @@ export function createSprintRouter(options: SprintOptions) {
     ).rows[0];
     res
       .status(201)
-      .json((await db.query(`${selection} WHERE p.id=$1`, [row.id])).rows[0]);
+      .json(
+        (
+          await db.query(`${postSelection("$2")} WHERE p.id=$1`, [
+            row.id,
+            res.locals.user.id,
+          ])
+        ).rows[0],
+      );
   });
   router.put("/problems/:slug/posts/:id", async (req, res) => {
     const p = await gate(res.locals.user.id, req.params.slug, true);
@@ -413,7 +377,12 @@ export function createSprintRouter(options: SprintOptions) {
     if (!result.rowCount)
       throw new ApiError(404, "not_found", "Own post not found.");
     res.json(
-      (await db.query(`${selection} WHERE p.id=$1`, [req.params.id])).rows[0],
+      (
+        await db.query(`${postSelection("$2")} WHERE p.id=$1`, [
+          req.params.id,
+          res.locals.user.id,
+        ])
+      ).rows[0],
     );
   });
   router.delete("/problems/:slug/posts/:id", async (req, res) => {

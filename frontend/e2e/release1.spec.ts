@@ -59,7 +59,7 @@ test("the Profile timezone survives a reload", async ({ page }) => {
   await page.getByLabel("Time zone").selectOption("Pacific/Honolulu");
   const saved = page.waitForResponse(
     (response) =>
-      response.url().endsWith("/api/settings/timezone") &&
+      response.url().endsWith("/api/me/timezone") &&
       response.request().method() === "PUT",
   );
   await page.getByRole("button", { name: "Save time zone" }).click();

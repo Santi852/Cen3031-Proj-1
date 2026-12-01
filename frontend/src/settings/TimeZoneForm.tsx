@@ -32,6 +32,10 @@ export default function TimeZoneForm() {
   return (
     <section className="profile-card">
       <h3>Local dates</h3>
+      <p>
+        Daily activity and friends’ streaks use this time zone. Weekly scores
+        and goals use UTC.
+      </p>
       <form className="auth-form" onSubmit={(e) => void save(e)}>
         <div className="form-field">
           <label htmlFor="time-zone">Time zone</label>

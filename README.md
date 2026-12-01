@@ -76,6 +76,10 @@ Playwright writes an HTML report to `frontend/playwright-report` and retains tra
 
 After `npm run build`, run the compiled API with `npm start --prefix backend`. GitHub Actions (`.github/workflows/ci.yml`) validates the scaffold on pull requests and pushes to `main`.
 
+## Sprint 2 backend
+
+The [Sprint 2 handoff](docs/SPRINT2_BACKEND.md) maps assigned issues to the implementation, API contracts, migrations, OAuth setup, verification, and remaining teammate dependencies. Apply migrations before using the updated app.
+
 ## Development Environment and Project Proposal Plan
 
 - [Project proposal](docs/PROJECT_PROPOSAL.md) and [PDF](docs/StackSprint_Project_Proposal.pdf)

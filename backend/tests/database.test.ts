@@ -96,7 +96,7 @@ describe("PostgreSQL schema v1", { concurrent: false }, () => {
       "${schema}".submissions,
       "${schema}".leetcode_accounts,
       "${schema}".problems,
-      "${schema}".users RESTART IDENTITY`);
+      "${schema}".users RESTART IDENTITY CASCADE`);
   });
 
   afterAll(async () => {

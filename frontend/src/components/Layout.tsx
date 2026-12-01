@@ -49,7 +49,7 @@ function TopBar() {
   // Which tab the friends sheet opened on, or null while it's closed.
   const [friendsTab, setFriendsTab] = useState<FriendsTab | null>(null);
   const [badgeOpen, setBadgeOpen] = useState(false);
-  const { badge, save } = useMyBadge(user?.id);
+  const { badge, save, error: badgeError } = useMyBadge(user?.id);
 
   // Other parts of the app open the sheet with openFriends().
   useEffect(() => {
@@ -98,6 +98,7 @@ function TopBar() {
           <BadgeIcon badge={badge} decorative />
         </button>
       )}
+      {badgeError && <p role="alert">{badgeError}</p>}
       {badgeOpen && (
         <BadgeEditor
           badge={badge}

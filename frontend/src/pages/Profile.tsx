@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import HelpSheet from "../components/HelpSheet";
 import { useApiStatus } from "../components/useApiStatus";
+import GithubConnection from "../connections/GithubConnection";
 import GoalSettings from "../goals/GoalSettings";
 import { useWeeklyGoal } from "../goals/useWeeklyGoal";
 import { getLinkedAccount } from "../leetcode/linkService";
@@ -51,6 +52,7 @@ export default function Profile() {
       </div>
 
       <GoalSettings {...weeklyGoal} />
+      <GithubConnection />
       <TimeZoneForm />
 
       <section className="profile-card" aria-labelledby="linked-accounts">

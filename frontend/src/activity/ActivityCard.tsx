@@ -150,7 +150,8 @@ export default function ActivityCard({ reloadKey }: ActivityCardProps) {
           {data?.trackedSince && (
             <p>
               Counts solves we've seen since{" "}
-              {formatDay(data.trackedSince, "long")}.
+              {formatDay(data.trackedSince, "long")}. Based on recorded solves;
+              earlier or missed activity may be incomplete.
             </p>
           )}
         </InfoTip>
