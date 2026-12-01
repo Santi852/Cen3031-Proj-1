@@ -29,7 +29,7 @@ export default function FriendStreaks({
   useEffect(() => {
     let cancelled = false;
     const load = () =>
-      getFriendStreaks(timeZone).then(
+      getFriendStreaks().then(
         (next) => {
           if (cancelled) return;
           setBoard(next);
@@ -49,6 +49,8 @@ export default function FriendStreaks({
       cancelled = true;
       window.removeEventListener(FOLLOWING_CHANGED, load);
     };
+    // timeZone isn't sent (the server uses everyone's saved zone), but a new
+    // saved zone can change your own streak, so reload when it changes.
   }, [reloadKey, retries, timeZone]);
 
   if (error) {

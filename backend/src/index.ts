@@ -1,10 +1,12 @@
 import "dotenv/config";
 import { Pool } from "pg";
 import { createApp } from "./app.js";
+import { readConnectionConfig } from "./sprint2/connections.js";
 import { readConfig } from "./config.js";
 import { seedDemoProblems } from "./demoConnector.js";
 
 const config = readConfig();
+const connections = readConnectionConfig();
 const database = new Pool({
   connectionString: config.databaseUrl,
   connectionTimeoutMillis: 5000,
@@ -17,6 +19,7 @@ if (config.leetcodeMode === "demo") {
 }
 const app = createApp({
   database,
+  ...connections,
   jwtSecret: config.jwtSecret,
   frontendOrigin: config.frontendOrigin,
   leetcodeMode: config.leetcodeMode,

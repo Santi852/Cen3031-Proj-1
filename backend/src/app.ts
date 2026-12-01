@@ -3,10 +3,18 @@ import cors from "cors";
 import { createAuthRouter, type AuthOptions } from "./auth/routes.js";
 
 import { createSprintRouter, type SprintOptions } from "./sprint1.js";
+import { createSocialRouter } from "./sprint2/social.js";
+import { createPostSocialRouter } from "./sprint2/posts.js";
+import {
+  createConnectionsRouter,
+  type ConnectionOptions,
+} from "./sprint2/connections.js";
 import { ApiError } from "./leetcode.js";
 
 export function createApp(
-  options: AuthOptions & SprintOptions & { frontendOrigin?: string },
+  options: AuthOptions &
+    SprintOptions &
+    ConnectionOptions & { frontendOrigin?: string },
 ) {
   const app = express();
   app.disable("x-powered-by");
@@ -30,6 +38,9 @@ export function createApp(
     res.json(demo ? { status: "ok", source: "demo" } : { status: "ok" }),
   );
   app.use("/api/auth", createAuthRouter(options));
+  app.use("/api/connections", createConnectionsRouter(options));
+  app.use("/api", createSocialRouter(options));
+  app.use("/api", createPostSocialRouter(options));
   app.use("/api", createSprintRouter(options));
   app.use((_req, res) => {
     res.status(404).json({ error: "Not found." });

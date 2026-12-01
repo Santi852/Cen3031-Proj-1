@@ -23,10 +23,10 @@ function TimeZoneOutlet() {
   useEffect(() => {
     let active = true;
     async function load() {
-      const result = await apiFetch<{ timeZone: string | null }>(
-        "/settings/timezone",
-      ).catch(() => null);
-      if (active) setTimeZone(result?.timeZone ?? browserTimeZone());
+      const result = await apiFetch<{ timezone: string }>("/me/timezone").catch(
+        () => null,
+      );
+      if (active) setTimeZone(result?.timezone ?? browserTimeZone());
     }
     void load();
     return () => {
@@ -38,14 +38,11 @@ function TimeZoneOutlet() {
     timeZone: timeZone ?? browserTimeZone(),
     ready: timeZone !== undefined,
     async saveTimeZone(value) {
-      const result = await apiFetch<{ timeZone: string }>(
-        "/settings/timezone",
-        {
-          method: "PUT",
-          body: { timeZone: value },
-        },
-      );
-      setTimeZone(result.timeZone);
+      const result = await apiFetch<{ timezone: string }>("/me/timezone", {
+        method: "PUT",
+        body: { timezone: value },
+      });
+      setTimeZone(result.timezone);
     },
   };
   return <Outlet context={settings} />;

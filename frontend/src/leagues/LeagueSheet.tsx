@@ -24,7 +24,7 @@ const COPY = {
   join: {
     title: "Join a league",
     label: "Join code",
-    placeholder: "6 characters, e.g. K7QM2X",
+    placeholder: "10 characters, e.g. K7QM2X9B4N",
     submit: "Join",
     busy: "Joining...",
   },
