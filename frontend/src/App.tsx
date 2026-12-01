@@ -13,6 +13,7 @@ import PostEditor from "./pages/PostEditor";
 import Connections from "./pages/Connections";
 import Profile from "./pages/Profile";
 import NotFound from "./pages/NotFound";
+import PastWeeks from "./pages/PastWeeks";
 import RequireAuth from "./auth/RequireAuth";
 
 export default function App() {
@@ -23,6 +24,7 @@ export default function App() {
           <Route index element={<Dashboard />} />
           <Route path="social" element={<Social />} />
           <Route path="social/leagues/:id" element={<League />} />
+          <Route path="social/history" element={<PastWeeks />} />
           {/* Old links and bookmarks to the Leaderboard tab still work. */}
           <Route
             path="leaderboard"

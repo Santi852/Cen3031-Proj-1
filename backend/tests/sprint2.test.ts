@@ -751,6 +751,97 @@ it("snapshots global and league ranks at 23:59 UTC and starts the next week at z
   expect(await snapshot()).toEqual(standings);
 });
 
+it("serves past weekly boards: global, friends re-ranked, and leagues you were in", async () => {
+  await db.query("DELETE FROM weekly_leaderboard_snapshots");
+  const group = await data(
+    await call("/groups", "POST", { name: "Old league" }),
+  );
+  await call("/groups/join", "POST", { code: group.joinCode }, 1);
+  expect((await call("/friends", "POST", { username: "three" })).ok).toBe(true);
+  const s = (who: number, board: string, rank: number, points: number) => ({
+    board,
+    userId: ids[who],
+    username: ["one", "two", "three"][who],
+    rank,
+    points,
+  });
+  await db.query(
+    `INSERT INTO weekly_leaderboard_snapshots(week_start,locked_at,standings) VALUES
+    ('2026-11-16','2026-11-22T23:59:00Z','[]'),('2026-11-23','2026-11-29T23:59:00Z',$1)`,
+    [
+      JSON.stringify([
+        s(1, "global", 1, 9),
+        s(0, "global", 2, 5),
+        s(2, "global", 2, 5),
+        s(1, group.id, 1, 9),
+        s(0, group.id, 2, 5),
+      ]),
+    ],
+  );
+
+  const weeks = await data<{ weeks: { weekStart: string }[] }>(
+    await call("/leaderboard/weeks"),
+  );
+  expect(weeks.weeks.map((w) => w.weekStart)).toEqual([
+    "2026-11-23",
+    "2026-11-16",
+  ]);
+
+  type Week = {
+    entries: { userId: string; rank: number; badge: { pattern: string } }[];
+    you: { rank: number } | null;
+    leagues: { id: string; name: string }[];
+  };
+  const global = await data<Week>(await call("/leaderboard/weeks/2026-11-23"));
+  expect(global.entries.map((e) => e.rank)).toEqual([1, 2, 2]);
+  expect(global.you?.rank).toBe(2);
+  expect(global.entries[0]?.badge.pattern).toBe("solid");
+  expect(global.leagues).toEqual([{ id: group.id, name: "Old league" }]);
+
+  // One follows three: two drops out and the tied pair shares first.
+  const friends = await data<Week>(
+    await call("/leaderboard/weeks/2026-11-23?scope=friends"),
+  );
+  expect(friends.entries.map((e) => [e.userId, e.rank])).toEqual([
+    [ids[0], 1],
+    [ids[2], 1],
+  ]);
+
+  // Leaving later doesn't hide a week you were ranked in.
+  await call(`/groups/${group.id}/leave`, "POST", undefined, 1);
+  const league = await data<Week>(
+    await call(
+      `/leaderboard/weeks/2026-11-23?scope=group&group=${group.id}`,
+      "GET",
+      undefined,
+      1,
+    ),
+  );
+  expect(league.entries.map((e) => e.userId)).toEqual([ids[1], ids[0]]);
+
+  // Never in it: no league listed, and asking for it directly is a 404.
+  const outsider = await data<Week>(
+    await call("/leaderboard/weeks/2026-11-23", "GET", undefined, 2),
+  );
+  expect(outsider.leagues).toEqual([]);
+  expect(
+    (
+      await call(
+        `/leaderboard/weeks/2026-11-23?scope=group&group=${group.id}`,
+        "GET",
+        undefined,
+        2,
+      )
+    ).status,
+  ).toBe(404);
+
+  expect((await call("/leaderboard/weeks/2026-11-30")).status).toBe(404);
+  expect((await call("/leaderboard/weeks/last-week")).status).toBe(404);
+  expect((await call("/leaderboard/weeks/2026-11-23?scope=month")).status).toBe(
+    400,
+  );
+});
+
 it("marks revoked/expired connections stale, preserves totals, and ignores provider outages", async () => {
   await saveConnection(db, box, ids[0], "github", "one", "provider-token");
   await transaction(db, (c) =>

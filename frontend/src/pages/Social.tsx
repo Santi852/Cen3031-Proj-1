@@ -142,6 +142,10 @@ export default function SocialPage() {
       <section className="leaderboard" aria-labelledby="leaderboard-title">
         <header className="leaderboard-header">
           <h2 id="leaderboard-title">Leaderboards</h2>
+          {/* Last week's final standings and older (2-16). */}
+          <Link to="/social/history" className="leaderboard-history-link">
+            Past weeks ›
+          </Link>
         </header>
         {state.status === "loading" && (
           <Loading label="Loading the leaderboard…" />

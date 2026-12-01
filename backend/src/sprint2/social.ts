@@ -6,6 +6,7 @@ import { createUserStore } from "../auth/users.js";
 import { createTokenService } from "../auth/tokens.js";
 import { ApiError, weekStart } from "../leetcode.js";
 import type { SprintOptions } from "../sprint1.js";
+import { archivedBoard, archivedWeeks } from "./archive.js";
 import { transaction, uuid, type Queryable } from "./db.js";
 import {
   activity,
@@ -158,7 +159,7 @@ export function createSocialRouter(options: SprintOptions) {
   const source = options.leetcodeMode === "demo" ? "demo" : "leetcode";
   r.use((req, _res, next) => {
     if (
-      !/^\/(me|groups|friends|dashboard\/activity|dashboard\/productivity)(\/|$)/.test(
+      !/^\/(me|groups|friends|dashboard\/activity|dashboard\/productivity|leaderboard\/weeks)(\/|$)/.test(
         req.path,
       )
     )
@@ -253,6 +254,21 @@ export function createSocialRouter(options: SprintOptions) {
       ),
     ),
   );
+  // Past weeks (2-16): the list of locked weeks, then one week's board.
+  r.get("/leaderboard/weeks", async (_req, res) => {
+    res.json(await archivedWeeks(db));
+  });
+  r.get("/leaderboard/weeks/:week", async (req, res) => {
+    res.json(
+      await archivedBoard(
+        db,
+        res.locals.user.id,
+        req.params.week,
+        req.query.scope,
+        req.query.group,
+      ),
+    );
+  });
   r.get("/dashboard/productivity", async (req, res) => {
     if (
       req.query.range !== undefined &&
