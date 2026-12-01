@@ -13,7 +13,29 @@ describe("server configuration", () => {
       jwtSecret: valid.JWT_SECRET,
       port: 3001,
       frontendOrigin: "http://localhost:5173",
+      leetcodeMode: "live",
     });
+  });
+
+  it("keeps demo and live databases separate", () => {
+    const demo = {
+      ...valid,
+      DATABASE_URL: "postgres://test:test@localhost/stacksprint_e2e",
+      LEETCODE_MODE: "demo",
+    };
+    expect(readConfig(demo).leetcodeMode).toBe("demo");
+    expect(() => readConfig({ ...demo, NODE_ENV: "production" })).toThrow(
+      "Demo mode",
+    );
+    expect(() => readConfig({ ...valid, LEETCODE_MODE: "demo" })).toThrow(
+      "Demo database",
+    );
+    expect(() => readConfig({ ...demo, LEETCODE_MODE: "live" })).toThrow(
+      "Demo database",
+    );
+    expect(() => readConfig({ ...valid, LEETCODE_MODE: "fixture" })).toThrow(
+      "LEETCODE_MODE",
+    );
   });
 
   it("rejects missing database URLs and placeholder signing secrets", () => {

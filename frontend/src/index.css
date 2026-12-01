@@ -276,7 +276,8 @@ button.nav-link {
     font-weight: var(--weight-medium);
   }
 
-  input {
+  input,
+  select {
     font: inherit;
     font-size: var(--text-md);
     padding: 10px var(--space-3);
@@ -454,6 +455,10 @@ button.nav-link {
   border: 1px solid var(--color-medium);
   color: var(--color-medium);
   white-space: nowrap;
+}
+p.demo-badge {
+  border-radius: var(--radius-md);
+  white-space: normal;
 }
 .difficulty-ring {
   position: relative;

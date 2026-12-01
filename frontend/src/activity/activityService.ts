@@ -8,9 +8,11 @@ export type ActivityData = {
   trackedSince: DateKey | null;
   historyComplete: false;
 };
-export async function getActivity(): Promise<ActivityData> {
+// Days are bucketed in the saved Profile time zone. Passing it as `tz` too
+// means the card is right the moment a new zone is saved.
+export async function getActivity(timeZone: string): Promise<ActivityData> {
   const response = await apiFetch<ActivityData & { weekDays: ActivityDay[] }>(
-    "/dashboard/activity",
+    `/dashboard/activity?tz=${encodeURIComponent(timeZone)}`,
   );
   // API days are the trailing seven days (#92); this UI uses Monday–Sunday.
   return { ...response, days: response.weekDays };

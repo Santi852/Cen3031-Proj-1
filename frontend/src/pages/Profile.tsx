@@ -3,18 +3,16 @@ import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import HelpSheet from "../components/HelpSheet";
 import { useApiStatus } from "../components/useApiStatus";
-import TimezoneSetting from "../activity/TimezoneSetting";
 import GithubConnection from "../connections/GithubConnection";
 import GoalSettings from "../goals/GoalSettings";
 import { useWeeklyGoal } from "../goals/useWeeklyGoal";
 import { getLinkedAccount } from "../leetcode/linkService";
+import TimeZoneForm from "../settings/TimeZoneForm";
 
-// Account details, weekly goal, linked services and sign out. Later also the
-// home for the timezone setting (1-11).
 export default function Profile() {
   const { user, signOut } = useAuth();
   const navigate = useNavigate();
-  const apiStatus = useApiStatus();
+  const { status: apiStatus } = useApiStatus();
   const weeklyGoal = useWeeklyGoal(user?.id);
   // undefined until the server answers, null if nothing is linked.
   const [leetcodeUsername, setLeetcodeUsername] = useState<
@@ -55,7 +53,7 @@ export default function Profile() {
 
       <GoalSettings {...weeklyGoal} />
       <GithubConnection />
-      <TimezoneSetting />
+      <TimeZoneForm />
 
       <section className="profile-card" aria-labelledby="linked-accounts">
         <h3 id="linked-accounts">Linked accounts</h3>

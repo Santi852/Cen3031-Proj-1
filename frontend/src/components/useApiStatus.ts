@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 // Used by the signed-out footer (Hussain's Playwright smoke test looks for
 // "API: ok" there) and by the Profile page.
 export function useApiStatus() {
-  const [status, setStatus] = useState("checking...");
+  const [health, setHealth] = useState({ status: "checking...", demo: false });
 
   useEffect(() => {
     let cancelled = false;
@@ -13,16 +13,17 @@ export function useApiStatus() {
     // "localhost" means the phone, not the dev machine.
     fetch("/api/health")
       .then((res) => res.json())
-      .then((data: { status: string }) => {
-        if (!cancelled) setStatus(data.status);
+      .then((data: { status: string; source?: string }) => {
+        if (!cancelled)
+          setHealth({ status: data.status, demo: data.source === "demo" });
       })
       .catch(() => {
-        if (!cancelled) setStatus("unreachable");
+        if (!cancelled) setHealth({ status: "unreachable", demo: false });
       });
     return () => {
       cancelled = true;
     };
   }, []);
 
-  return status;
+  return health;
 }

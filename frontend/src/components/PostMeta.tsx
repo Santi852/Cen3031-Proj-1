@@ -4,22 +4,22 @@ import {
   labelFor,
   type Post,
 } from "../leetcode/postService";
-
-const dateFormat = new Intl.DateTimeFormat(undefined, {
-  month: "short",
-  day: "numeric",
-  year: "numeric",
-});
+import { useTimeZone } from "../settings/useTimeZone";
 
 // Author, date, language and the two Big-O tags, shared by the post list and
 // the post page.
 export default function PostMeta({ post }: { post: Post }) {
+  const { timeZone } = useTimeZone();
+  const date = new Intl.DateTimeFormat(undefined, {
+    dateStyle: "medium",
+    timeZone,
+  });
   return (
     <div className="post-meta">
       <p className="post-byline">
         <span className="post-author">{post.authorName}</span>
         <time dateTime={post.createdAt}>
-          {dateFormat.format(new Date(post.createdAt))}
+          {date.format(new Date(post.createdAt))}
         </time>
         {post.updatedAt && <span>(edited)</span>}
       </p>

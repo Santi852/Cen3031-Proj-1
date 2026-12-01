@@ -17,6 +17,7 @@ import { useApiStatus } from "./useApiStatus";
 
 export default function Layout() {
   const { user } = useAuth();
+  const { status, demo } = useApiStatus();
 
   return (
     <div className="app-shell">
@@ -25,12 +26,17 @@ export default function Layout() {
         {user && <TabBar />}
       </header>
       <main>
+        {demo && (
+          <p className="demo-badge">
+            Demo data: LeetCode results are simulated.
+          </p>
+        )}
         <Outlet />
       </main>
       {/* Signed-out pages only. Hussain's Playwright smoke test loads "/",
           lands on /signin and checks for "API: ok", so it has to live here.
           Signed-in users see the API status on their Profile page. */}
-      {!user && <SignedOutFooter />}
+      {!user && <SignedOutFooter status={status} />}
     </div>
   );
 }
@@ -150,11 +156,10 @@ function TabBar() {
   );
 }
 
-function SignedOutFooter() {
-  const apiStatus = useApiStatus();
+function SignedOutFooter({ status }: { status: string }) {
   return (
     <footer>
-      <p>API: {apiStatus}</p>
+      <p>API: {status}</p>
     </footer>
   );
 }

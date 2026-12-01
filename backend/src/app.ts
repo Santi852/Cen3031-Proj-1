@@ -19,14 +19,24 @@ export function createApp(
   const app = express();
   app.disable("x-powered-by");
   const frontendOrigin = options.frontendOrigin ?? "http://localhost:5173";
+  const demo = options.leetcodeMode === "demo";
   app.use(
     cors({
       origin: (origin, callback) => callback(null, origin === frontendOrigin),
       methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
       allowedHeaders: ["Content-Type", "Authorization"],
+      exposedHeaders: ["X-Data-Source"],
     }),
   );
-  app.get("/api/health", (_req, res) => res.json({ status: "ok" }));
+  if (demo) {
+    app.use("/api", (_req, res, next) => {
+      res.set("X-Data-Source", "demo");
+      next();
+    });
+  }
+  app.get("/api/health", (_req, res) =>
+    res.json(demo ? { status: "ok", source: "demo" } : { status: "ok" }),
+  );
   app.use("/api/auth", createAuthRouter(options));
   app.use("/api/connections", createConnectionsRouter(options));
   app.use("/api", createSocialRouter(options));

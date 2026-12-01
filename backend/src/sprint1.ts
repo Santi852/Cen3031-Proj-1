@@ -3,6 +3,7 @@ import { board, dashboardCounts } from "./sprint2/social.js";
 import { postSelection, postOrder } from "./sprint2/posts.js";
 import { rateLimit } from "express-rate-limit";
 import type { Pool, PoolClient } from "pg";
+import { createDemoConnector } from "./demoConnector.js";
 import { requireAuth } from "./auth/middleware.js";
 import { createUserStore } from "./auth/users.js";
 import { createTokenService } from "./auth/tokens.js";
@@ -20,13 +21,17 @@ export type SprintOptions = {
   database: Pick<Pool, "query" | "connect">;
   jwtSecret: string;
   connector?: LeetCodeConnector;
+  leetcodeMode?: "live" | "demo";
   now?: () => Date;
 };
 export function createSprintRouter(options: SprintOptions) {
   const router = express.Router();
   const db = options.database;
-  const connector = options.connector ?? createLeetCodeConnector();
   const clock = options.now ?? (() => new Date());
+  const source = options.leetcodeMode === "demo" ? "demo" : "leetcode";
+  const connector =
+    options.connector ??
+    (source === "demo" ? createDemoConnector() : createLeetCodeConnector());
   router.use((req, res, next) => {
     if (!/^\/(leetcode|dashboard|leaderboard|problems)(\/|$)/.test(req.path)) {
       next("router");
@@ -163,7 +168,7 @@ export function createSprintRouter(options: SprintOptions) {
           "Wait before syncing again.",
           remaining,
         );
-      const solves = await connector.recent(account.username);
+      const solves = await connector.recent(account.username, now);
       // Sort to avoid deadlocks when different users import the same problems.
       for (const solve of [...solves].sort((a, b) =>
         a.slug.localeCompare(b.slug),
@@ -176,13 +181,20 @@ export function createSprintRouter(options: SprintOptions) {
             [solve.slug, solve.title, solve.difficulty],
           )
         ).rows[0];
-        await client.query(
+        const submission = await client.query(
           `INSERT INTO submissions(user_id,problem_id,first_solved_at,verified_at,source,source_submission_id)
-          VALUES($1,$2,$3,$4,'leetcode',$5) ON CONFLICT(user_id,problem_id) DO UPDATE SET
-          first_solved_at=CASE WHEN submissions.source='demo' THEN EXCLUDED.first_solved_at ELSE LEAST(submissions.first_solved_at,EXCLUDED.first_solved_at) END,
-          verified_at=EXCLUDED.verified_at,source='leetcode',source_submission_id=EXCLUDED.source_submission_id`,
-          [user, problem.id, solve.solvedAt, now, solve.submissionId],
+          VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(user_id,problem_id) DO UPDATE SET
+          first_solved_at=CASE WHEN submissions.source=EXCLUDED.source THEN LEAST(submissions.first_solved_at,EXCLUDED.first_solved_at) ELSE EXCLUDED.first_solved_at END,
+          verified_at=EXCLUDED.verified_at,source=EXCLUDED.source,source_submission_id=EXCLUDED.source_submission_id
+          WHERE submissions.source=EXCLUDED.source OR EXCLUDED.source='leetcode'`,
+          [user, problem.id, solve.solvedAt, now, source, solve.submissionId],
         );
+        if (!submission.rowCount)
+          throw new ApiError(
+            409,
+            "source_conflict",
+            "Demo data cannot replace a live solve.",
+          );
         await client.query(
           "INSERT INTO discussion_unlocks(user_id,problem_id) VALUES($1,$2) ON CONFLICT DO NOTHING",
           [user, problem.id],
@@ -193,8 +205,8 @@ export function createSprintRouter(options: SprintOptions) {
         await client.query(
           `SELECT COALESCE(sum(CASE p.difficulty WHEN 'easy' THEN 1 WHEN 'medium' THEN 3 ELSE 5 END),0)::integer AS points,
         max(s.first_solved_at) AS reached FROM submissions s JOIN problems p ON p.id=s.problem_id
-        WHERE s.user_id=$1 AND s.source='leetcode' AND s.first_solved_at >= $2 AND s.first_solved_at <= $3`,
-          [user, start, now],
+        WHERE s.user_id=$1 AND s.source=$4 AND s.first_solved_at >= $2 AND s.first_solved_at <= $3`,
+          [user, start, now, source],
         )
       ).rows[0];
       await client.query(
@@ -240,7 +252,7 @@ export function createSprintRouter(options: SprintOptions) {
       range === "week"
         ? weekStart(now)
         : new Date(now.getTime() - 30 * 86400000);
-    const counts = await dashboardCounts(db, user, start, now);
+    const counts = await dashboardCounts(db, user, start, now, source);
     res.json({
       range,
       leetcode: { linked: true, username: account.username, counts },

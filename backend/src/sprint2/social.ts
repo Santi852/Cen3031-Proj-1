@@ -52,6 +52,7 @@ export async function getActivity(
   user: string,
   now: Date,
   tz?: string,
+  source = "leetcode",
 ) {
   const info = (
     await db.query(
@@ -65,8 +66,8 @@ export async function getActivity(
   const rows = (
     await db.query(
       `SELECT to_char(first_solved_at AT TIME ZONE $2,'YYYY-MM-DD') AS day,count(*)::integer AS count
-    FROM submissions WHERE user_id=$1 AND source='leetcode' AND first_solved_at <= $3 GROUP BY 1 ORDER BY 1`,
-      [user, zone, now],
+    FROM submissions WHERE user_id=$1 AND source=$4 AND first_solved_at <= $3 GROUP BY 1 ORDER BY 1`,
+      [user, zone, now, source],
     )
   ).rows;
   const counts = new Map<string, number>(rows.map((r) => [r.day, r.count]));
@@ -80,7 +81,21 @@ export async function dashboardCounts(
   user: string,
   start: Date,
   now: Date,
+  source = "leetcode",
 ) {
+  // daily_totals only tracks live LeetCode solves. Demo mode runs on its own
+  // small database, so it counts its solves directly.
+  if (source !== "leetcode") {
+    const counts = { easy: 0, medium: 0, hard: 0 };
+    const rows = await db.query(
+      `SELECT p.difficulty,count(*)::integer AS count FROM submissions s JOIN problems p ON p.id=s.problem_id
+      WHERE user_id=$1 AND source=$4 AND first_solved_at >= $2 AND first_solved_at <= $3 GROUP BY p.difficulty`,
+      [user, start, now, source],
+    );
+    for (const row of rows.rows)
+      counts[row.difficulty as keyof typeof counts] = row.count;
+    return counts;
+  }
   // Completed UTC days use the indexed aggregate. Only partial boundary days
   // read solves, preserving Sprint 1's rolling 30-day timestamp semantics.
   const rows = (
@@ -140,6 +155,7 @@ export function createSocialRouter(options: SprintOptions) {
   const r = express.Router();
   const db = options.database;
   const now = options.now ?? (() => new Date());
+  const source = options.leetcodeMode === "demo" ? "demo" : "leetcode";
   r.use((req, _res, next) => {
     if (
       !/^\/(me|groups|friends|dashboard\/activity|dashboard\/productivity)(\/|$)/.test(
@@ -233,6 +249,7 @@ export function createSocialRouter(options: SprintOptions) {
         res.locals.user.id,
         now(),
         req.query.tz === undefined ? undefined : timeZone(req.query.tz),
+        source,
       ),
     ),
   );
@@ -422,7 +439,8 @@ export function createSocialRouter(options: SprintOptions) {
     return Promise.all(
       rows.map(async (row) => ({
         ...row,
-        dayStreak: (await getActivity(db, row.userId, now())).dailyStreak,
+        dayStreak: (await getActivity(db, row.userId, now(), undefined, source))
+          .dailyStreak,
       })),
     );
   }
@@ -485,7 +503,9 @@ export function createSocialRouter(options: SprintOptions) {
         [user],
       )
     ).rows[0];
-    const streak = own ? (await getActivity(db, user, now())).dailyStreak : 0;
+    const streak = own
+      ? (await getActivity(db, user, now(), undefined, source)).dailyStreak
+      : 0;
     const rows = [
       { userId: user, username: own?.username ?? "you", streak },
       ...following.map((f) => ({
