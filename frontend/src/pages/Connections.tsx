@@ -1,13 +1,21 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import ErrorMessage from "../components/ErrorMessage";
 import Loading from "../components/Loading";
 import {
   checkGithub,
+  connectWakatime,
   disconnect,
   find,
   getConnections,
   startGithub,
+  sync,
   type Connection,
   type Connections as ConnectionsData,
   type Provider,
@@ -138,15 +146,11 @@ export default function Connections() {
             account={wakatime?.accountName}
             alert={wakatime?.alert ?? null}
           >
-            {wakatime ? (
-              <DisconnectButton
-                provider="wakatime"
-                name="WakaTime"
-                onChanged={reload}
-              />
-            ) : (
-              <p className="service-note">Coming soon.</p>
-            )}
+            <WakatimeActions
+              connection={wakatime}
+              available={data.wakatimeAvailable}
+              onChanged={reload}
+            />
           </ServiceCard>
         </>
       )}
@@ -274,6 +278,13 @@ function GithubActions({
           {busy ? "Checking…" : "Check connection"}
         </button>
       )}
+      {connection?.status === "connected" && (
+        <SyncButton
+          provider="github"
+          label="Sync commits"
+          onChanged={onChanged}
+        />
+      )}
       {connection && (
         <DisconnectButton
           provider="github"
@@ -281,6 +292,146 @@ function GithubActions({
           onChanged={onChanged}
         />
       )}
+      {message && (
+        <p className="service-note" role="status">
+          {message}
+        </p>
+      )}
+      {error && <ErrorMessage message={error} />}
+    </>
+  );
+}
+
+function WakatimeActions({
+  connection,
+  available,
+  onChanged,
+}: {
+  connection: Connection | null;
+  available: boolean;
+  onChanged: () => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function connect(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const token = String(new FormData(form).get("token") ?? "").trim();
+    if (!token) return;
+    setBusy(true);
+    setError(null);
+    try {
+      // The server imports recent days before answering, so this can take
+      // a few seconds.
+      await connectWakatime(token);
+      form.reset();
+      await onChanged();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Couldn't connect WakaTime.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!available && !connection) {
+    return (
+      <p className="service-note">WakaTime isn't set up on this server yet.</p>
+    );
+  }
+
+  return (
+    <>
+      {available && connection?.status !== "connected" && (
+        <form className="service-token-form" onSubmit={(e) => void connect(e)}>
+          <div className="form-field">
+            <label htmlFor="wakatime-token">
+              Personal WakaTime OAuth token
+            </label>
+            <input
+              id="wakatime-token"
+              name="token"
+              type="password"
+              autoComplete="off"
+              maxLength={1024}
+              required
+              disabled={busy}
+            />
+          </div>
+          <button
+            type="submit"
+            className="button button-primary"
+            disabled={busy}
+          >
+            {busy
+              ? "Connecting…"
+              : connection?.status === "stale"
+                ? "Reconnect"
+                : "Connect WakaTime"}
+          </button>
+        </form>
+      )}
+      {connection?.status === "connected" && (
+        <SyncButton
+          provider="wakatime"
+          label="Sync coding time"
+          onChanged={onChanged}
+        />
+      )}
+      {connection && (
+        <DisconnectButton
+          provider="wakatime"
+          name="WakaTime"
+          onChanged={onChanged}
+        />
+      )}
+      {error && <ErrorMessage message={error} />}
+    </>
+  );
+}
+
+// Pulls new activity right away. A dead token makes the server mark the
+// connection stale, so we reload the list whether it worked or not.
+function SyncButton({
+  provider,
+  label,
+  onChanged,
+}: {
+  provider: Provider;
+  label: string;
+  onChanged: () => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function run() {
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await sync(provider);
+      setMessage("Up to date.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't sync.");
+    } finally {
+      await onChanged().catch(() => {});
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        className="button button-secondary"
+        disabled={busy}
+        onClick={() => void run()}
+      >
+        {busy ? "Syncing…" : label}
+      </button>
       {message && (
         <p className="service-note" role="status">
           {message}

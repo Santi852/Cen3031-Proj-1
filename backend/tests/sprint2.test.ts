@@ -590,6 +590,167 @@ it("rejects expired OAuth state and broader grants without storing tokens", asyn
     0,
   );
 });
+it("saves daily GitHub totals without adding them again after sync", async () => {
+  await saveConnection(db, box, ids[0], "github", "one", "test-token");
+  providerFetch.mockImplementation(async (url) =>
+    String(url).includes("/user/repos")
+      ? Response.json([{ id: 100, private: false }])
+      : Response.json([
+          {
+            sha: "unique",
+            commit: { committer: { date: "2026-11-29T09:00:00Z" } },
+          },
+        ]),
+  );
+  for (let attempt = 0; attempt < 2; attempt++) {
+    expect((await call("/connections/github/sync", "POST")).status).toBe(204);
+  }
+  const totals = await db.query(
+    "SELECT github_commits FROM daily_totals WHERE user_id=$1 AND day=$2",
+    [ids[0], "2026-11-29"],
+  );
+  expect(totals.rows).toEqual([{ github_commits: 1 }]);
+  providerFetch.mockResolvedValue(new Response(null, { status: 401 }));
+  expect((await call("/connections/github/sync", "POST")).status).toBe(409);
+  expect((await data(await call("/connections"))).connections[0]?.status).toBe(
+    "stale",
+  );
+});
+
+it("validates and stores a WakaTime token without returning it", async () => {
+  providerFetch.mockResolvedValueOnce(new Response(null, { status: 401 }));
+  expect(
+    (await call("/connections/wakatime", "PUT", { token: "invalid-token" }))
+      .status,
+  ).toBe(400);
+  expect((await data(await call("/connections"))).connections).toEqual([]);
+
+  providerFetch.mockResolvedValueOnce(
+    Response.json({
+      data: [
+        {
+          range: { date: "2026-11-29" },
+          grand_total: { total_seconds: 90 },
+          languages: [{ name: "TypeScript", total_seconds: 90 }],
+        },
+      ],
+    }),
+  );
+  const token = "personal-test-token";
+  expect((await call("/connections/wakatime", "PUT", { token })).status).toBe(
+    204,
+  );
+  expect(await (await call("/connections")).text()).not.toContain(token);
+  const lookup = await db.query(
+    "SELECT token_ciphertext FROM service_connections WHERE user_id=$1 AND provider='wakatime'",
+    [ids[0]],
+  );
+  expect(lookup.rows[0]?.token_ciphertext).not.toBe(token);
+  const dashboard = await data<{ days: unknown[] }>(
+    await call("/dashboard/productivity?range=30d"),
+  );
+  expect(dashboard.days).toContainEqual({
+    date: "2026-11-29",
+    githubCommits: 0,
+    ideSeconds: 90,
+    ideLanguages: [{ name: "TypeScript", seconds: 90 }],
+  });
+});
+
+it("schedules each connector for six hours and respects provider retry delays", async () => {
+  const { createProductivityJob } =
+    await import("../src/sprint2/productivityJob.js");
+  await saveConnection(db, box, ids[0], "github", "one", "github-test");
+  await saveConnection(
+    db,
+    box,
+    ids[0],
+    "wakatime",
+    "WakaTime",
+    "wakatime-test",
+  );
+  providerFetch
+    .mockResolvedValueOnce(Response.json([]))
+    .mockResolvedValueOnce(
+      new Response(null, { status: 429, headers: { "Retry-After": "120" } }),
+    )
+    .mockResolvedValueOnce(Response.json({ data: [] }))
+    .mockResolvedValueOnce(Response.json([]));
+  const run = createProductivityJob(db, box, providerFetch);
+  const at = (minutes: number) => new Date(now.getTime() + minutes * 60_000);
+
+  await run(at(0));
+  expect(providerFetch).toHaveBeenCalledTimes(2);
+  await run(at(1));
+  expect(providerFetch).toHaveBeenCalledTimes(2);
+  await run(at(2));
+  expect(providerFetch).toHaveBeenCalledTimes(3);
+  await run(at(359));
+  expect(providerFetch).toHaveBeenCalledTimes(3);
+  await run(at(360));
+  expect(providerFetch).toHaveBeenCalledTimes(4);
+  expect(String(providerFetch.mock.calls[2]?.[0])).toMatch(/wakatime/);
+  expect(String(providerFetch.mock.calls[3]?.[0])).toMatch(/github/);
+});
+
+it("does not let two background workers run the same connection", async () => {
+  const { createProductivityJob } =
+    await import("../src/sprint2/productivityJob.js");
+  await saveConnection(db, box, ids[0], "github", "one", "github-test");
+  providerFetch.mockResolvedValue(Response.json([]));
+  await Promise.all([
+    createProductivityJob(db, box, providerFetch)(now),
+    createProductivityJob(db, box, providerFetch)(now),
+  ]);
+  expect(providerFetch).toHaveBeenCalledTimes(1);
+});
+
+it("snapshots global and league ranks at 23:59 UTC and starts the next week at zero", async () => {
+  const { lockClosedWeeks } = await import("../src/sprint2/weeklyLock.js");
+  const week = "2026-11-23";
+  await db.query(
+    "UPDATE leetcode_accounts SET linked_at='2026-11-24T12:00:00Z'",
+  );
+  const group = await data(
+    await call("/groups", "POST", { name: "Weekly league" }),
+  );
+  await call("/groups/join", "POST", { code: group.joinCode }, 1);
+  await db.query(
+    "UPDATE group_memberships SET joined_at='2026-11-24T12:00:00Z'",
+  );
+  await db.query(
+    `INSERT INTO weekly_scores(user_id,week_start,points,score_reached_at)
+    VALUES($1,$3,5,'2026-11-24T12:00:00Z'),($2,$3,5,'2026-11-25T12:00:00Z')`,
+    [ids[0], ids[1], week],
+  );
+  const snapshot = async () =>
+    (
+      await db.query(
+        "SELECT standings FROM weekly_leaderboard_snapshots WHERE week_start=$1",
+        [week],
+      )
+    ).rows[0]?.standings;
+
+  await lockClosedWeeks(db, new Date("2026-11-29T23:58:59Z"));
+  expect(await snapshot()).toBeUndefined();
+  now = new Date("2026-11-29T23:59:00Z");
+  await Promise.all([lockClosedWeeks(db, now), lockClosedWeeks(db, now)]);
+  const standings = await snapshot();
+  expect(standings).toEqual(
+    expect.arrayContaining([
+      { board: "global", userId: ids[0], username: "one", rank: 1, points: 5 },
+      { board: "global", userId: ids[1], username: "two", rank: 2, points: 5 },
+      { board: group.id, userId: ids[1], username: "two", rank: 2, points: 5 },
+    ]),
+  );
+  now = new Date("2026-11-30T00:00:00Z");
+  const leaderboard = await data<{ top: { points: number }[] }>(
+    await call("/leaderboard"),
+  );
+  expect(leaderboard.top.map((row) => row.points)).toEqual([0, 0, 0]);
+  expect(await snapshot()).toEqual(standings);
+});
+
 it("marks revoked/expired connections stale, preserves totals, and ignores provider outages", async () => {
   await saveConnection(db, box, ids[0], "github", "one", "provider-token");
   await transaction(db, (c) =>

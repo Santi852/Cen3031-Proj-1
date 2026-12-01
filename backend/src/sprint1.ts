@@ -1,6 +1,7 @@
 import express from "express";
 import { board, dashboardCounts } from "./sprint2/social.js";
 import { postSelection, postOrder } from "./sprint2/posts.js";
+import { lockScoreWeek, weekLockTime } from "./sprint2/weeklyLock.js";
 import { rateLimit } from "express-rate-limit";
 import type { Pool, PoolClient } from "pg";
 import { createDemoConnector } from "./demoConnector.js";
@@ -201,25 +202,20 @@ export function createSprintRouter(options: SprintOptions) {
         );
       }
       const start = weekStart(now);
-      const score = (
+      if (now < weekLockTime(start)) {
+        const week = start.toISOString().slice(0, 10);
+        await lockScoreWeek(client, week);
         await client.query(
-          `SELECT COALESCE(sum(CASE p.difficulty WHEN 'easy' THEN 1 WHEN 'medium' THEN 3 ELSE 5 END),0)::integer AS points,
-        max(s.first_solved_at) AS reached FROM submissions s JOIN problems p ON p.id=s.problem_id
-        WHERE s.user_id=$1 AND s.source=$4 AND s.first_solved_at >= $2 AND s.first_solved_at <= $3`,
-          [user, start, now, source],
-        )
-      ).rows[0];
-      await client.query(
-        `INSERT INTO weekly_scores(user_id,week_start,points,score_reached_at,updated_at) VALUES($1,$2,$3,$4,$5)
-        ON CONFLICT(user_id,week_start) DO UPDATE SET points=EXCLUDED.points,score_reached_at=EXCLUDED.score_reached_at,updated_at=EXCLUDED.updated_at`,
-        [
-          user,
-          start.toISOString().slice(0, 10),
-          score.points,
-          score.reached,
-          now,
-        ],
-      );
+          `INSERT INTO weekly_scores(user_id,week_start,points,score_reached_at,updated_at)
+          SELECT $1,$2,COALESCE(sum(CASE p.difficulty WHEN 'easy' THEN 1 WHEN 'medium' THEN 3 ELSE 5 END),0)::integer,
+          max(s.first_solved_at),$4
+          FROM submissions s JOIN problems p ON p.id=s.problem_id
+          WHERE s.user_id=$1 AND s.source=$5 AND s.first_solved_at >= $3 AND s.first_solved_at <= $4
+          HAVING NOT EXISTS(SELECT 1 FROM weekly_leaderboard_snapshots WHERE week_start=$2)
+          ON CONFLICT(user_id,week_start) DO UPDATE SET points=EXCLUDED.points,score_reached_at=EXCLUDED.score_reached_at,updated_at=EXCLUDED.updated_at`,
+          [user, week, start, now, source],
+        );
+      }
       await client.query(
         "UPDATE leetcode_accounts SET last_synced_at=$2 WHERE user_id=$1",
         [user, now],

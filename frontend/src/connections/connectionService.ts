@@ -19,6 +19,8 @@ export type Connection = {
 export type Connections = {
   // false when the server has no GitHub OAuth app configured (local dev).
   githubAvailable: boolean;
+  // false when the server can't store tokens (no encryption key).
+  wakatimeAvailable: boolean;
   connections: Connection[];
 };
 
@@ -39,6 +41,21 @@ export async function startGithub(): Promise<void> {
 // server marks it stale, so the caller just reloads the list either way.
 export function checkGithub(): Promise<unknown> {
   return apiFetch("/connections/github/check", { method: "POST" });
+}
+
+// WakaTime has no OAuth screen here: the user pastes a personal OAuth token.
+// The server checks it with WakaTime and imports recent days before saving,
+// so a bad token answers 400 invalid_token (2-05).
+export function connectWakatime(token: string): Promise<unknown> {
+  return apiFetch("/connections/wakatime", {
+    method: "PUT",
+    body: { token },
+  });
+}
+
+// Pulls new activity now instead of waiting for the 6-hour job (2-10).
+export function sync(provider: Provider): Promise<unknown> {
+  return apiFetch(`/connections/${provider}/sync`, { method: "POST" });
 }
 
 export function disconnect(provider: Provider): Promise<unknown> {
